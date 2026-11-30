@@ -72,6 +72,19 @@ public class IceOptions {
     private String telemetryServer;
 
     @Option(
+            names = "--echo-interval-ms",
+            defaultValue = "1000",
+            description = "interval (ms) at which connectivity-check echo packets are sent to peers")
+    private int echoIntervalMs;
+
+    @Option(
+            names = "--echo-timeout-ms",
+            defaultValue = "10000",
+            description =
+                    "silence threshold (ms) before a peer is declared disconnected; lower values speed up peer-loss detection")
+    private int echoTimeoutMs;
+
+    @Option(
             names = "--access-token",
             description = "optional FAF access token (JWT) used to authenticate against the ICE-Breaker API."
                     + " Treated as a secret: never logged")
@@ -95,7 +108,8 @@ public class IceOptions {
                 + ", gpgnetPort=" + gpgnetPort + ", lobbyPort=" + lobbyPort + ", forceRelay=" + forceRelay
                 + ", debugWindow=" + debugWindow + ", infoWindow=" + infoWindow + ", delayUi=" + delayUi
                 + ", pingCount=" + pingCount + ", acceptableLatency=" + acceptableLatency
-                + ", telemetryServer=" + telemetryServer + ", apiRoot=" + apiRoot + ", consentLogSharing="
+                + ", telemetryServer=" + telemetryServer + ", echoIntervalMs=" + echoIntervalMs
+                + ", echoTimeoutMs=" + echoTimeoutMs + ", apiRoot=" + apiRoot + ", consentLogSharing="
                 + consentLogSharing + ", accessToken="
                 + (accessToken == null ? "null" : "<redacted>") + ")";
     }
