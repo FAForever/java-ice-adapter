@@ -99,7 +99,7 @@ tasks.register("downloadMockGame") {
     outputs.file(mockGameJar)
     doLast {
         def target = mockGameJar.get().asFile
-        def url = "https://github.com/md-173/faf-test-harness/releases/download/${fafTestHarnessVersion}/mock-game-${fafTestHarnessVersion}-all.jar"
+        def url = "https://github.com/FAForever/faf-test-harness/releases/download/${fafTestHarnessVersion}/mock-game-${fafTestHarnessVersion}-all.jar"
         target.parentFile.mkdirs()
         // Bounded, so a stalled download fails the build instead of running into the CI job's timeout.
         def connection = URI.create(url).toURL().openConnection()

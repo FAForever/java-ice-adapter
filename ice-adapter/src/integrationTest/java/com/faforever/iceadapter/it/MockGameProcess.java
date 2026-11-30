@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  * faf-test-harness's mock-game: speaks GPGNet to the adapter and, once told about a peer, sends it one
  * datagram every 100 ms with a sequence number.
  *
- * @see <a href="https://github.com/md-173/faf-test-harness/blob/main/mock-game/README.md">mock-game</a>
+ * @see <a href="https://github.com/FAForever/faf-test-harness/blob/main/mock-game/README.md">mock-game</a>
  */
 final class MockGameProcess implements AutoCloseable {
 
