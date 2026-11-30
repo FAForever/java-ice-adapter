@@ -1,6 +1,1 @@
-rootProject.name = 'java'
-include 'ice-adapter'
-include 'client'
-include 'server'
-include 'shared'
-
+rootProject.name = 'faf-ice-adapter'

@@ -42,7 +42,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
       - name: Run integration tests
-        run: ./gradlew --stacktrace -PjavafxClasspath=compileOnly :ice-adapter:integrationTest
+        run: ./gradlew --stacktrace -PjavafxClasspath=compileOnly integrationTest
       - name: Upload process logs and test reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -50,8 +50,8 @@ jobs:
           name: integration-test-logs-${{ matrix.os }}
           if-no-files-found: warn
           path: |
-            ice-adapter/build/integration-test-logs
-            ice-adapter/build/reports/tests/integrationTest
+            build/integration-test-logs
+            build/reports/tests/integrationTest
   turn-integration-tests:
     # The adapters forced onto relay candidates through a coturn container. Linux only: Windows and macOS
     # runners cannot run Linux containers.
@@ -77,7 +77,7 @@ jobs:
       - name: Pull coturn image
         run: docker pull coturn/coturn:4.6.2
       - name: Run TURN integration tests
-        run: ./gradlew --stacktrace -PjavafxClasspath=compileOnly :ice-adapter:turnIntegrationTest
+        run: ./gradlew --stacktrace -PjavafxClasspath=compileOnly turnIntegrationTest
       - name: Upload process logs and test reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -85,8 +85,8 @@ jobs:
           name: turn-integration-test-logs
           if-no-files-found: warn
           path: |
-            ice-adapter/build/integration-test-logs
-            ice-adapter/build/reports/tests/turnIntegrationTest
+            build/integration-test-logs
+            build/reports/tests/turnIntegrationTest
   run-infer:
     runs-on: ubuntu-latest
     steps:
