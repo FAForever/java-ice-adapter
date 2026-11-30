@@ -35,15 +35,15 @@ jobs:
 
       - name: Build Windows Files
         run: |
-          ./gradlew -Pversion="${{ github.event.inputs.version }}" -PjavafxPlatform=win --stacktrace :ice-adapter:shadowJar
+          ./gradlew -Pversion="${{ github.event.inputs.version }}" -PjavafxPlatform=win --stacktrace shadowJar
 
       - name: Build Linux Files
         run: |
-          ./gradlew -Pversion="${{ github.event.inputs.version }}" -PjavafxPlatform=linux --stacktrace :ice-adapter:shadowJar
+          ./gradlew -Pversion="${{ github.event.inputs.version }}" -PjavafxPlatform=linux --stacktrace shadowJar
 
       - name: Build No-JavaFX Files
         run: |
-          ./gradlew -Pversion="${{ github.event.inputs.version }}" -PjavafxPlatform=linux -PjavafxClasspath=compileOnly --stacktrace :ice-adapter:shadowJar
+          ./gradlew -Pversion="${{ github.event.inputs.version }}" -PjavafxPlatform=linux -PjavafxClasspath=compileOnly --stacktrace shadowJar
 
       - name: Create Draft Release
         id: create_release
@@ -56,14 +56,14 @@ jobs:
           prerelease: true
           generateReleaseNotes: true
           token: ${{ secrets.GITHUB_TOKEN }}
-          artifacts: ice-adapter/build/libs/faf-ice-adapter-*.jar
+          artifacts: build/libs/faf-ice-adapter-*.jar
 
       - name: Upload to R2
         env:
           AWS_ACCESS_KEY_ID: ${{ vars.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
-          for jar in ice-adapter/build/libs/faf-ice-adapter-*.jar; do
+          for jar in build/libs/faf-ice-adapter-*.jar; do
             aws s3 cp \
               "$jar" \
               ${{ vars.R2_BUCKET_PATH }}/$(basename "$jar") \
