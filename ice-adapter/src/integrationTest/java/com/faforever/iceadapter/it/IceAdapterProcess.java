@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -53,6 +54,12 @@ final class IceAdapterProcess implements AutoCloseable {
     }
 
     static IceAdapterProcess start(int playerId, String login, int gameId, Path logDir) throws Exception {
+        return start(playerId, login, gameId, logDir, List.of());
+    }
+
+    /** Like {@link #start(int, String, int, Path)}, with extra command line options such as {@code --force-relay}. */
+    static IceAdapterProcess start(int playerId, String login, int gameId, Path logDir, List<String> extraOptions)
+            throws Exception {
         Files.createDirectories(logDir);
         Path logbackConfig = logDir.resolve("logback-headless.xml");
         try (InputStream config = IceAdapterProcess.class.getResourceAsStream("/logback-headless.xml")) {
@@ -65,20 +72,23 @@ final class IceAdapterProcess implements AutoCloseable {
         // Nothing listens here, so telemetry fails fast and the run stays off the network.
         int telemetryPort = ManagedProcess.freeTcpPort();
 
+        List<String> command = new ArrayList<>(List.of(
+                "-Djava.awt.headless=true",
+                "-Dlogback.configurationFile=" + logbackConfig.toUri(),
+                "-jar",
+                IntegrationTestSupport.iceAdapterJar().toString(),
+                "--id=" + playerId,
+                "--login=" + login,
+                "--game-id=" + gameId,
+                "--rpc-port=" + rpcPort,
+                "--gpgnet-port=" + gpgNetPort,
+                "--lobby-port=" + lobbyPort,
+                "--telemetry-server=ws://127.0.0.1:" + telemetryPort));
+        command.addAll(extraOptions);
+
         ManagedProcess process = new ManagedProcess(
                 "ice-adapter-" + login,
-                List.of(
-                        "-Djava.awt.headless=true",
-                        "-Dlogback.configurationFile=" + logbackConfig.toUri(),
-                        "-jar",
-                        IntegrationTestSupport.iceAdapterJar().toString(),
-                        "--id=" + playerId,
-                        "--login=" + login,
-                        "--game-id=" + gameId,
-                        "--rpc-port=" + rpcPort,
-                        "--gpgnet-port=" + gpgNetPort,
-                        "--lobby-port=" + lobbyPort,
-                        "--telemetry-server=ws://127.0.0.1:" + telemetryPort),
+                command,
                 // One directory per adapter: two adapters of a session would otherwise share ice-adapter.log.
                 Map.of("LOG_DIR", logDir.resolve("ice-adapter-" + login).toString()),
                 logDir);
