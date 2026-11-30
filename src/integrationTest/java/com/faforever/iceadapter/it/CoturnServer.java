@@ -46,6 +46,12 @@ final class CoturnServer implements AutoCloseable {
     /** Set in CI, where a missing Docker or an unreachable coturn must fail the build instead of skipping the test. */
     private static final String REQUIRE_ENV = "ICE_IT_REQUIRE_TURN";
 
+    /**
+     * The container CLI whose {@code compose} subcommand runs coturn: {@code docker} unless {@code ICE_IT_CONTAINER_CLI}
+     * names another, such as {@code podman} (which needs a compose provider like {@code docker-compose} installed).
+     */
+    private static final String CONTAINER_CLI = System.getenv().getOrDefault("ICE_IT_CONTAINER_CLI", "docker");
+
     private final String project =
             "ice-adapter-it-" + UUID.randomUUID().toString().substring(0, 8);
     private final String host;
@@ -69,7 +75,7 @@ final class CoturnServer implements AutoCloseable {
 
     private static boolean composeAvailable() {
         try {
-            return run(null, Duration.ofSeconds(30), "docker", "compose", "version")
+            return run(null, Duration.ofSeconds(30), CONTAINER_CLI, "compose", "version")
                     .succeeded();
         } catch (Exception e) {
             return false;
@@ -211,7 +217,7 @@ final class CoturnServer implements AutoCloseable {
 
     private Result compose(Duration timeout, String... arguments) throws IOException, InterruptedException {
         List<String> command = new java.util.ArrayList<>(
-                List.of("docker", "compose", "--project-name", project, "--file", composeFile.toString()));
+                List.of(CONTAINER_CLI, "compose", "--project-name", project, "--file", composeFile.toString()));
         command.addAll(List.of(arguments));
         return run(Map.of("COTURN_PORT", Integer.toString(port), "TURN_SECRET", SECRET), timeout, command);
     }

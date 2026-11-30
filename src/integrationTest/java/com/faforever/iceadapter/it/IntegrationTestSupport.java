@@ -19,11 +19,14 @@ final class IntegrationTestSupport {
 
     /** A per-test directory under {@code build/integration-test-logs}, kept for CI to upload. */
     static Path logDir(TestInfo testInfo) {
-        String base = System.getProperty("integrationTest.logDir", "build/integration-test-logs");
-        return Path.of(
-                base,
-                testInfo.getTestClass().orElseThrow().getSimpleName(),
+        return logDir(
+                testInfo.getTestClass().orElseThrow(),
                 testInfo.getTestMethod().orElseThrow().getName());
+    }
+
+    static Path logDir(Class<?> testClass, String testMethod) {
+        String base = System.getProperty("integrationTest.logDir", "build/integration-test-logs");
+        return Path.of(base, testClass.getSimpleName(), testMethod);
     }
 
     private static Path existingFile(String property) {
