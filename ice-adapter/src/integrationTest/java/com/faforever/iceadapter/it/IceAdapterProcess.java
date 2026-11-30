@@ -57,7 +57,7 @@ final class IceAdapterProcess implements AutoCloseable {
         return start(playerId, login, gameId, logDir, List.of());
     }
 
-    /** Like {@link #start(int, String, int, Path)}, with extra command line options such as {@code --force-relay}. */
+    /** Like {@link #start(int, String, int, Path)}, with extra command line options such as {@code --force-turn-relay}. */
     static IceAdapterProcess start(int playerId, String login, int gameId, Path logDir, List<String> extraOptions)
             throws Exception {
         Files.createDirectories(logDir);

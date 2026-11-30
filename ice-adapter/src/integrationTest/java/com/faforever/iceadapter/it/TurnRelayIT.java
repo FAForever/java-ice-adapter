@@ -14,7 +14,7 @@ import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Two adapters that can only talk through a real coturn server ({@code --force-relay}), so the whole TURN client
+ * Two adapters that can only talk through a real coturn server ({@code --force-turn-relay}), so the whole TURN client
  * path of ice4j is in play: allocation, permissions, channel binds and the teardown of relayed candidates.
  * Skipped when no Docker daemon is available, unless {@code ICE_IT_REQUIRE_TURN} is set (as in CI), which makes
  * that a failure.
@@ -28,18 +28,18 @@ class TurnRelayIT {
 
     @BeforeAll
     static void requireDocker() {
-        CoturnContainer.requireAvailable();
+        CoturnServer.requireAvailable();
     }
 
     @Test
     void peersConnectAndForwardGameTrafficThroughTurn(TestInfo testInfo) throws Exception {
         Path logDir = IntegrationTestSupport.logDir(testInfo);
 
-        try (CoturnContainer coturn = CoturnContainer.start(logDir);
+        try (CoturnServer coturn = CoturnServer.start(logDir);
                 IceAdapterProcess host =
-                        IceAdapterProcess.start(1, "alice", GAME_ID, logDir, List.of("--force-relay"));
+                        IceAdapterProcess.start(1, "alice", GAME_ID, logDir, List.of("--force-turn-relay"));
                 IceAdapterProcess joiner =
-                        IceAdapterProcess.start(2, "bob", GAME_ID, logDir, List.of("--force-relay"))) {
+                        IceAdapterProcess.start(2, "bob", GAME_ID, logDir, List.of("--force-turn-relay"))) {
             host.rpc.call("setIceServers", List.of(coturn.iceServer()));
             joiner.rpc.call("setIceServers", List.of(coturn.iceServer()));
             PeerSessions.relayIceMessages(host, () -> joiner);
@@ -65,11 +65,11 @@ class TurnRelayIT {
     void repeatedReconnectsThroughTurnDoNotHang(TestInfo testInfo) throws Exception {
         Path logDir = IntegrationTestSupport.logDir(testInfo);
 
-        try (CoturnContainer coturn = CoturnContainer.start(logDir);
+        try (CoturnServer coturn = CoturnServer.start(logDir);
                 IceAdapterProcess host =
-                        IceAdapterProcess.start(1, "alice", GAME_ID, logDir, List.of("--force-relay"));
+                        IceAdapterProcess.start(1, "alice", GAME_ID, logDir, List.of("--force-turn-relay"));
                 IceAdapterProcess joiner =
-                        IceAdapterProcess.start(2, "bob", GAME_ID, logDir, List.of("--force-relay"))) {
+                        IceAdapterProcess.start(2, "bob", GAME_ID, logDir, List.of("--force-turn-relay"))) {
             host.rpc.call("setIceServers", List.of(coturn.iceServer()));
             joiner.rpc.call("setIceServers", List.of(coturn.iceServer()));
             PeerSessions.relayIceMessages(host, () -> joiner);
