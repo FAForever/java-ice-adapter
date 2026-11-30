@@ -512,6 +512,13 @@ public class PeerIceModule {
                 packet.setLength(data.length);
                 localComponent.getComponentSocket().receive(packet);
 
+                // ice4j's MergingDatagramSocket.receive() swallows the InterruptedException from its internal
+                // wait(), restores the interrupt flag and returns normally WITHOUT filling the packet. The buffer
+                // then still holds the previous packet's bytes with length == data.length, so we must not process it.
+                if (Thread.currentThread().isInterrupted()) {
+                    break;
+                }
+
                 if (packet.getLength() == 0) {
                     continue;
                 }
