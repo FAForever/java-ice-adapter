@@ -62,4 +62,33 @@ public class IceOptions {
             defaultValue = "wss://ice-telemetry.faforever.com",
             description = "Telemetry server to connect to")
     private String telemetryServer;
+
+    @Option(
+            names = "--access-token",
+            description = "optional FAF access token (JWT) used to authenticate against the ICE-Breaker API."
+                    + " Treated as a secret: never logged")
+    private String accessToken;
+
+    @Option(
+            names = "--api-root",
+            defaultValue = "https://api.faforever.com/ice",
+            description = "root URI of the ICE-Breaker API")
+    private String apiRoot;
+
+    @Option(
+            names = "--consent-log-sharing",
+            description = "consent to uploading adapter logs to the FAF servers (off by default)")
+    private boolean consentLogSharing;
+
+    /** Deliberately redacts {@link #accessToken} so options can be logged safely. */
+    @Override
+    public String toString() {
+        return "IceOptions(id=" + id + ", gameId=" + gameId + ", login=" + login + ", rpcPort=" + rpcPort
+                + ", gpgnetPort=" + gpgnetPort + ", lobbyPort=" + lobbyPort + ", forceRelay=" + forceRelay
+                + ", debugWindow=" + debugWindow + ", infoWindow=" + infoWindow + ", delayUi=" + delayUi
+                + ", pingCount=" + pingCount + ", acceptableLatency=" + acceptableLatency
+                + ", telemetryServer=" + telemetryServer + ", apiRoot=" + apiRoot + ", consentLogSharing="
+                + consentLogSharing + ", accessToken="
+                + (accessToken == null ? "null" : "<redacted>") + ")";
+    }
 }
