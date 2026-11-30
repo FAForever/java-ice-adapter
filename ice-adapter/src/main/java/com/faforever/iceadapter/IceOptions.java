@@ -9,13 +9,19 @@ import picocli.CommandLine.Option;
 @NoArgsConstructor
 @AllArgsConstructor
 public class IceOptions {
-    @Option(names = "--id", required = true, description = "set the ID of the local player")
+    @Option(
+            names = {"--id", "--user-id"},
+            required = true,
+            description = "set the ID of the local player")
     private int id;
 
     @Option(names = "--game-id", required = true, description = "set the ID of the game")
     private int gameId;
 
-    @Option(names = "--login", required = true, description = "set the login of the local player e.g. \"Rhiza\"")
+    @Option(
+            names = {"--login", "--user-name"},
+            required = true,
+            description = "set the login of the local player e.g. \"Rhiza\"")
     private String login;
 
     @Option(names = "--rpc-port", defaultValue = "7236", description = "set the port of internal JSON-RPC server")
@@ -30,7 +36,9 @@ public class IceOptions {
             description = "set the port the game lobby should use for incoming UDP packets from the PeerRelay")
     private int lobbyPort;
 
-    @Option(names = "--force-relay", description = "force the usage of relay candidates only")
+    @Option(
+            names = {"--force-relay", "--force-turn-relay"},
+            description = "force the usage of relay candidates only")
     private boolean forceRelay;
 
     @Option(names = "--debug-window", description = "activate the debug window")
@@ -75,4 +83,34 @@ public class IceOptions {
             description =
                     "silence threshold (ms) before a peer is declared disconnected; lower values speed up peer-loss detection")
     private int echoTimeoutMs;
+
+    @Option(
+            names = "--access-token",
+            description = "optional FAF access token (JWT) used to authenticate against the ICE-Breaker API."
+                    + " Treated as a secret: never logged")
+    private String accessToken;
+
+    @Option(
+            names = "--api-root",
+            defaultValue = "https://api.faforever.com/ice",
+            description = "root URI of the ICE-Breaker API")
+    private String apiRoot;
+
+    @Option(
+            names = "--consent-log-sharing",
+            description = "consent to uploading adapter logs to the FAF servers (off by default)")
+    private boolean consentLogSharing;
+
+    /** Deliberately redacts {@link #accessToken} so options can be logged safely. */
+    @Override
+    public String toString() {
+        return "IceOptions(id=" + id + ", gameId=" + gameId + ", login=" + login + ", rpcPort=" + rpcPort
+                + ", gpgnetPort=" + gpgnetPort + ", lobbyPort=" + lobbyPort + ", forceRelay=" + forceRelay
+                + ", debugWindow=" + debugWindow + ", infoWindow=" + infoWindow + ", delayUi=" + delayUi
+                + ", pingCount=" + pingCount + ", acceptableLatency=" + acceptableLatency
+                + ", telemetryServer=" + telemetryServer + ", echoIntervalMs=" + echoIntervalMs
+                + ", echoTimeoutMs=" + echoTimeoutMs + ", apiRoot=" + apiRoot + ", consentLogSharing="
+                + consentLogSharing + ", accessToken="
+                + (accessToken == null ? "null" : "<redacted>") + ")";
+    }
 }
