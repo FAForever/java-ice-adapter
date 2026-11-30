@@ -216,8 +216,8 @@ public class ICEAdapter {
 					"java",
 					"-jar",
 					"faf-ice-adapter.jar",
-					"--id", String.valueOf(TestClient.playerID),
-					"--login", TestClient.username,
+					"--user-id", String.valueOf(TestClient.playerID),
+					"--user-name", TestClient.username,
 					"--rpc-port", String.valueOf(ADAPTER_PORT),
 //				"--gpgnet-port", String.valueOf(GPG_PORT), retrieved afterwards
 //				"--lobby-port", String.valueOf(LOBBY_PORT),
