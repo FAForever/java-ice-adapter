@@ -15,6 +15,9 @@ import org.junit.jupiter.api.extension.RegisterExtension;
  * reconnect, and that every TURN allocation is deleted again when its agent is freed (see {@code AgentUtil}). It
  * does not cover misbehaving TURN servers, permission refusals or races when freeing relayed candidates.
  *
+ * <p>Relayed candidates are offered on every attempt, so unlike on host candidates alone ({@code ReconnectIT}) the
+ * adapter's own reconnects can succeed here.
+ *
  * <p>Skipped when no Docker daemon is available, unless {@code ICE_IT_REQUIRE_TURN} is set (as in CI), which makes
  * that a failure.
  */
@@ -23,6 +26,13 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 class TurnRelayIT {
 
     private static final int RECONNECTS = 5;
+
+    // Short, so the offerer notices an outage within seconds rather than the default ten.
+    private static final Duration ECHO_INTERVAL = Duration.ofMillis(500);
+    private static final Duration ECHO_TIMEOUT = Duration.ofSeconds(3);
+
+    // A retry that falls into the outage waits for candidate gathering to time out and then 5 s more.
+    private static final Duration RECOVERY = Duration.ofSeconds(60);
 
     @RegisterExtension
     final Lobby lobby = new Lobby(4714);
@@ -72,6 +82,42 @@ class TurnRelayIT {
 
         lobby.closeAllPlayers();
         assertAllocationsDeleted(coturn);
+    }
+
+    /**
+     * The TURN server stops answering long enough for the offerer's echo checker to give up, then comes back. Nobody
+     * calls {@code connectToPeer}: the offerer re-offers on its own, the answerer replaces its agent on the new
+     * offer, and the game traffic flows again.
+     */
+    @Test
+    void offererRestoresTheConnectionAfterATurnOutage() throws Exception {
+        CoturnServer coturn = lobby.coturn();
+        Player alice = lobby.player("alice")
+                .relayOnlyThrough(coturn)
+                .echo(ECHO_INTERVAL, ECHO_TIMEOUT)
+                .start();
+        Player bob = lobby.player("bob")
+                .relayOnlyThrough(coturn)
+                .echo(ECHO_INTERVAL, ECHO_TIMEOUT)
+                .start();
+        lobby.host(alice);
+        lobby.join(bob);
+        lobby.awaitTrafficBetween(alice, bob);
+
+        Mark beforeOutage = lobby.mark();
+        coturn.pause();
+        alice.link(bob).awaitDown(beforeOutage);
+        alice.awaitLog("Didn't receive any answer to echo requests");
+
+        // Nothing can reconnect while coturn is frozen, so everything after this mark is the recovery.
+        Mark afterLoss = lobby.mark();
+        coturn.unpause();
+
+        alice.link(bob).awaitUp(afterLoss, RECOVERY);
+        bob.link(alice).awaitUp(afterLoss, RECOVERY);
+        lobby.awaitTrafficResumes(alice, bob);
+        alice.link(bob).assertConnectedVia("relay");
+        bob.link(alice).assertConnectedVia("relay");
     }
 
     /** Every agent was freed by now, so each TURN allocation must have been deleted instead of left to expire. */

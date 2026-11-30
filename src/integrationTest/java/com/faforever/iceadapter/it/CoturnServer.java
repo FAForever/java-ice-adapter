@@ -59,6 +59,7 @@ final class CoturnServer implements AutoCloseable {
     private final Path composeFile;
     private final Path logFile;
     private final boolean external;
+    private volatile boolean paused;
 
     private CoturnServer(String host, int port, Path composeFile, Path logFile, boolean external) {
         this.host = host;
@@ -179,10 +180,53 @@ final class CoturnServer implements AutoCloseable {
         }
     }
 
+    /**
+     * Freezes the coturn container, so the server stops answering and relaying without losing any state: a TURN
+     * outage the allocations survive. Skips the calling test against an external server, which it cannot pause.
+     */
+    void pause() throws Exception {
+        assumeTrue(!external, "cannot pause an external coturn (" + EXTERNAL_SERVER_ENV + ")");
+        containerCommand("pause");
+        paused = true;
+    }
+
+    /** Lets a {@link #pause() paused} coturn run on. */
+    void unpause() throws Exception {
+        containerCommand("unpause");
+        paused = false;
+    }
+
+    /**
+     * Runs {@code <cli> <command> <coturn container>}. Not {@code compose pause/unpause}: docker-compose as podman's
+     * compose provider pauses, but its unpause succeeds without unpausing.
+     */
+    private void containerCommand(String command) throws Exception {
+        Result ps = compose(Duration.ofSeconds(30), "ps", "--all", "--quiet", "coturn");
+        // Podman prints a banner about its compose provider first, ending in an ANSI reset on the id's line.
+        java.util.regex.Matcher id = java.util.regex.Pattern.compile("(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
+                .matcher(ps.output());
+        if (!ps.succeeded() || !id.find()) {
+            throw new IllegalStateException("no coturn container id from compose ps:\n" + ps.output());
+        }
+        String container = id.group();
+        Result result = run(null, Duration.ofSeconds(30), CONTAINER_CLI, command, container);
+        if (!result.succeeded()) {
+            throw new IllegalStateException(CONTAINER_CLI + " " + command + " failed:\n" + result.output());
+        }
+    }
+
     @Override
     public void close() throws Exception {
         if (external) {
             return;
+        }
+        if (paused) {
+            // compose down cannot remove a paused container, which would leave its network and subnet taken.
+            try {
+                containerCommand("unpause");
+            } catch (Exception e) {
+                // Try the down anyway.
+            }
         }
         try {
             Files.writeString(logFile, logs());
