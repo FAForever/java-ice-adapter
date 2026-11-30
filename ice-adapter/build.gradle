@@ -114,28 +114,36 @@ tasks.register("downloadMockGame") {
     }
 }
 
-tasks.register("integrationTest", Test) {
-    description = "Runs the adapter jar against faf-test-harness mock games."
-    group = "verification"
-    testClassesDirs = sourceSets.integrationTest.output.classesDirs
-    classpath = sourceSets.integrationTest.runtimeClasspath
-    useJUnitPlatform()
-    dependsOn(tasks.named("shadowJar"), tasks.named("downloadMockGame"))
-    inputs.file(tasks.named("shadowJar").flatMap { it.archiveFile })
-    inputs.file(mockGameJar)
+def registerIntegrationTest = { String taskName, String taskDescription, Closure<?> selectTags ->
+    tasks.register(taskName, Test) {
+        description = taskDescription
+        group = "verification"
+        testClassesDirs = sourceSets.integrationTest.output.classesDirs
+        classpath = sourceSets.integrationTest.runtimeClasspath
+        useJUnitPlatform { selectTags(delegate) }
+        dependsOn(tasks.named("shadowJar"), tasks.named("downloadMockGame"))
+        inputs.file(tasks.named("shadowJar").flatMap { it.archiveFile })
+        inputs.file(mockGameJar)
 
-    def logDir = layout.buildDirectory.dir("integration-test-logs")
-    outputs.dir(logDir)
-    doFirst {
-        systemProperty("iceAdapter.jar", tasks.shadowJar.archiveFile.get().asFile.absolutePath)
-        systemProperty("mockGame.jar", mockGameJar.get().asFile.absolutePath)
-        systemProperty("integrationTest.logDir", logDir.get().asFile.absolutePath)
-    }
-    testLogging {
-        events("passed", "skipped", "failed")
-        exceptionFormat = "full"
+        def logDir = layout.buildDirectory.dir("integration-test-logs")
+        outputs.dir(logDir)
+        doFirst {
+            systemProperty("iceAdapter.jar", tasks.shadowJar.archiveFile.get().asFile.absolutePath)
+            systemProperty("mockGame.jar", mockGameJar.get().asFile.absolutePath)
+            systemProperty("integrationTest.logDir", logDir.get().asFile.absolutePath)
+        }
+        testLogging {
+            events("passed", "skipped", "failed")
+            exceptionFormat = "full"
+        }
     }
 }
+
+registerIntegrationTest("integrationTest", "Runs the adapter jar against faf-test-harness mock games.") { it.excludeTags("turn") }
+
+// Needs Docker: starts a coturn container and forces all traffic through it. Kept apart from integrationTest
+// because Windows and macOS CI runners cannot run Linux containers.
+registerIntegrationTest("turnIntegrationTest", "Runs the adapter jar against a coturn TURN server in Docker.") { it.includeTags("turn") }
 
 tasks.named("check") {
     dependsOn("spotlessCheck")
