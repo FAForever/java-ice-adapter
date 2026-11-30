@@ -3,7 +3,6 @@ package com.faforever.iceadapter.it;
 import static com.faforever.iceadapter.it.PeerSessions.TIMEOUT;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
@@ -143,7 +142,7 @@ class ReconnectIT {
                         TIMEOUT);
                 PeerSessions.awaitConnected(host, joiner, false, crashMark, TIMEOUT);
                 // The peer reports the disconnect while it closes; the session drops it right after.
-                awaitNoRelays(host);
+                PeerSessions.awaitRelayGone(host, joiner);
 
                 // The adapter keeps listening on its GPGNet port, so the client can start the game again.
                 try (MockGameProcess restartedGame = host.startGame(logDir.resolve("game-restarted"))) {
@@ -160,19 +159,7 @@ class ReconnectIT {
         }
     }
 
-    private static void awaitNoRelays(IceAdapterProcess adapter) throws Exception {
-        long deadline = System.nanoTime() + TIMEOUT.toNanos();
-        JsonNode relays = adapter.rpc.status().path("relays");
-        while (!relays.isEmpty() && System.nanoTime() < deadline) {
-            Thread.sleep(100);
-            relays = adapter.rpc.status().path("relays");
-        }
-        assertThat(relays).as("relays after the game crashed").isEmpty();
-    }
-
     private static void assertTrafficResumes(MockGameProcess game, int senderId) throws Exception {
-        long before = game.trafficFrom(senderId);
-        assertThat(game.awaitTrafficFrom(senderId, before + DATAGRAMS_AFTER_RECONNECT, TIMEOUT))
-                .isGreaterThanOrEqualTo(before + DATAGRAMS_AFTER_RECONNECT);
+        game.awaitMoreTrafficFrom(senderId, DATAGRAMS_AFTER_RECONNECT, TIMEOUT);
     }
 }

@@ -80,6 +80,16 @@ final class MockGameProcess implements AutoCloseable {
         }
     }
 
+    /**
+     * Waits until {@code datagrams} more datagrams from {@code senderId} have arrived than this game had
+     * reported when called. A progress line lags up to 10 datagrams behind, so ask for more than that to
+     * know some crossed after the call.
+     */
+    long awaitMoreTrafficFrom(int senderId, long datagrams, Duration timeout)
+            throws IOException, InterruptedException, TimeoutException {
+        return awaitTrafficFrom(senderId, trafficFrom(senderId) + datagrams, timeout);
+    }
+
     private static String progressLine(int senderId) {
         return "peer traffic from player " + senderId + ": (\\d+) datagrams, highest sequence \\d+, gaps (\\d+)";
     }
