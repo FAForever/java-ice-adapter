@@ -5,6 +5,7 @@ import static com.faforever.iceadapter.ice.IceState.*;
 
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.rpc.RPCService;
+import com.faforever.iceadapter.util.AgentUtil;
 import com.faforever.iceadapter.util.CandidateUtil;
 import com.faforever.iceadapter.util.LockUtil;
 import com.faforever.iceadapter.util.TrayIcon;
@@ -145,7 +146,7 @@ public class PeerIceModule {
      */
     private void createAgent() {
         if (agent != null) {
-            agent.free();
+            AgentUtil.free(agent, mediaStream);
         }
 
         agent = new Agent();
@@ -587,7 +588,7 @@ public class PeerIceModule {
         }
 
         if (agent != null) {
-            agent.free();
+            AgentUtil.free(agent, mediaStream);
             agent = null;
             mediaStream = null;
             component = null;

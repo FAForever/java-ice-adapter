@@ -37,6 +37,12 @@ final class CoturnServer implements AutoCloseable {
      */
     private static final String EXTERNAL_SERVER_ENV = "ICE_IT_TURN_SERVER";
 
+    /**
+     * A file coturn's log is streamed into, for runs against an external coturn, where the test cannot ask Docker for
+     * the logs itself.
+     */
+    private static final String EXTERNAL_LOG_FILE_ENV = "ICE_IT_TURN_LOG_FILE";
+
     /** Set in CI, where a missing Docker or an unreachable coturn must fail the build instead of skipping the test. */
     private static final String REQUIRE_ENV = "ICE_IT_REQUIRE_TURN";
 
@@ -131,9 +137,40 @@ final class CoturnServer implements AutoCloseable {
     /** Everything coturn has logged so far; also written to the test's log directory on {@link #close()}. */
     String logs() throws IOException, InterruptedException {
         if (external) {
-            return "(external coturn, no logs)";
+            String logFile = System.getenv(EXTERNAL_LOG_FILE_ENV);
+            return logFile == null ? "" : Files.readString(Path.of(logFile));
         }
         return compose(Duration.ofSeconds(30), "logs", "--no-color", "coturn").output();
+    }
+
+    /**
+     * Waits until every TURN allocation this server has granted has been deleted again by a zero-lifetime refresh,
+     * which is what closing a relayed candidate cleanly does, and returns the final counts. An allocation that is not
+     * deleted stays on the server until it expires, ten minutes by default.
+     */
+    AllocationCounts awaitAllocationsDeleted(Duration timeout) throws IOException, InterruptedException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (true) {
+            AllocationCounts counts = AllocationCounts.of(logs());
+            if (counts.allocated() > 0 && counts.deleted() >= counts.allocated() || System.nanoTime() > deadline) {
+                return counts;
+            }
+            Thread.sleep(500);
+        }
+    }
+
+    record AllocationCounts(long allocated, long deleted) {
+        static AllocationCounts of(String coturnLog) {
+            return new AllocationCounts(
+                    coturnLog
+                            .lines()
+                            .filter(line -> line.contains("incoming packet ALLOCATE processed, success"))
+                            .count(),
+                    coturnLog
+                            .lines()
+                            .filter(line -> line.contains(": refreshed,") && line.endsWith("lifetime=0"))
+                            .count());
+        }
     }
 
     @Override
