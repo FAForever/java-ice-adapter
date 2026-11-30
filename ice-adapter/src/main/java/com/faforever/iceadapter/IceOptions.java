@@ -9,13 +9,19 @@ import picocli.CommandLine.Option;
 @NoArgsConstructor
 @AllArgsConstructor
 public class IceOptions {
-    @Option(names = "--id", required = true, description = "set the ID of the local player")
+    @Option(
+            names = {"--id", "--user-id"},
+            required = true,
+            description = "set the ID of the local player")
     private int id;
 
     @Option(names = "--game-id", required = true, description = "set the ID of the game")
     private int gameId;
 
-    @Option(names = "--login", required = true, description = "set the login of the local player e.g. \"Rhiza\"")
+    @Option(
+            names = {"--login", "--user-name"},
+            required = true,
+            description = "set the login of the local player e.g. \"Rhiza\"")
     private String login;
 
     @Option(names = "--rpc-port", defaultValue = "7236", description = "set the port of internal JSON-RPC server")
@@ -30,7 +36,9 @@ public class IceOptions {
             description = "set the port the game lobby should use for incoming UDP packets from the PeerRelay")
     private int lobbyPort;
 
-    @Option(names = "--force-relay", description = "force the usage of relay candidates only")
+    @Option(
+            names = {"--force-relay", "--force-turn-relay"},
+            description = "force the usage of relay candidates only")
     private boolean forceRelay;
 
     @Option(names = "--debug-window", description = "activate the debug window")
