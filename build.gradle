@@ -14,7 +14,6 @@ java {
 
 repositories {
     mavenCentral()
-    maven { url = "https://jitpack.io" }
 }
 
 dependencies {
@@ -27,7 +26,6 @@ dependencies {
     implementation("info.picocli:picocli:$picocliVersion")
 
     implementation("org.jitsi:ice4j:3.2-25-g05f5c66")
-    implementation("com.github.faforever:JJsonRpc:37669e0fed")
     implementation("com.google.guava:guava:$guavaVersion")
     implementation("org.slf4j:slf4j-api:1.7.36")
     implementation("ch.qos.logback:logback-classic:$logbackVersion")

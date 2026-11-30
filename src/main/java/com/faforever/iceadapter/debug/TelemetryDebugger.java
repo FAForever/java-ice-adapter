@@ -4,11 +4,11 @@ import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.ice.Peer;
 import com.faforever.iceadapter.ice.PeerConnectivityCheckerModule;
+import com.faforever.iceadapter.rpc.JsonRpcConnection;
 import com.faforever.iceadapter.telemetry.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.google.common.util.concurrent.RateLimiter;
-import com.nbarraille.jjsonrpc.JJsonPeer;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.InetAddress;
@@ -307,7 +307,7 @@ public class TelemetryDebugger implements Debugger, AutoCloseable {
      * @param peerFuture future that completes with the connected RPC peer.
      */
     @Override
-    public void rpcStarted(CompletableFuture<JJsonPeer> peerFuture) {
+    public void rpcStarted(CompletableFuture<JsonRpcConnection> peerFuture) {
         log.info("RPC started");
         peerFuture.thenAccept(peer -> log.info("RPC connected"));
     }

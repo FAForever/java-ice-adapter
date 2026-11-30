@@ -1,0 +1,149 @@
+package com.faforever.iceadapter.rpc;
+
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.Socket;
+import java.net.SocketAddress;
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * The JSON-RPC 2.0 connection to the FAF client. It knows nothing about the methods: every incoming request and
+ * notification goes to one {@link Handler}, and the adapter only ever sends notifications, so there are no pending
+ * requests to track. Outgoing messages are one JSON object per line; incoming ones may be framed any way.
+ */
+@Slf4j
+public final class JsonRpcConnection implements AutoCloseable {
+
+    /** Handles a request or notification from the client; the result is discarded for a notification. */
+    @FunctionalInterface
+    public interface Handler {
+        JsonNode handle(String method, JsonNode params) throws Exception;
+    }
+
+    /** Thrown by a {@link Handler} for a method it does not know. */
+    public static final class MethodNotFoundException extends RuntimeException {
+        public MethodNotFoundException(String method) {
+            super(method);
+        }
+    }
+
+    private static final int METHOD_NOT_FOUND = -32601;
+    private static final int INTERNAL_ERROR = -32603;
+
+    private final Socket socket;
+    private final OutputStream out;
+    private final ObjectMapper objectMapper;
+    private final Handler handler;
+    private final Runnable onClosed;
+    private volatile boolean closedLocally;
+
+    /**
+     * @param onClosed runs once when the client closes the connection or it breaks, however it ends: a clean EOF as
+     *     well as a reset. Not when this side {@link #close() closes} it.
+     */
+    JsonRpcConnection(Socket socket, ObjectMapper objectMapper, Handler handler, Runnable onClosed) throws IOException {
+        this.socket = socket;
+        this.out = socket.getOutputStream();
+        this.objectMapper = objectMapper;
+        this.handler = handler;
+        this.onClosed = onClosed;
+    }
+
+    /** Starts reading from the client. */
+    void start() {
+        Thread.ofPlatform().name("json-rpc-reader").start(this::readLoop);
+    }
+
+    public SocketAddress remoteAddress() {
+        return socket.getRemoteSocketAddress();
+    }
+
+    /** Sends a notification. A connection that is gone is reported by the reader, so a failed write is only logged. */
+    public void notify(String method, List<?> params) {
+        ObjectNode notification =
+                objectMapper.createObjectNode().put("jsonrpc", "2.0").put("method", method);
+        notification.set("params", objectMapper.valueToTree(params));
+        write(notification);
+    }
+
+    @Override
+    public void close() {
+        closedLocally = true;
+        try {
+            socket.close();
+        } catch (IOException e) {
+            log.warn("Could not close the RPC connection", e);
+        }
+    }
+
+    private void readLoop() {
+        try (JsonParser parser = objectMapper.createParser(socket.getInputStream())) {
+            while (parser.nextToken() != null) {
+                JsonNode message = parser.readValueAsTree();
+                if (message.has("method")) {
+                    handleCall(message);
+                } else {
+                    log.debug("Ignoring RPC message that is not a request: {}", message);
+                }
+            }
+            log.info("RPC client closed the connection");
+        } catch (IOException e) {
+            if (!closedLocally) {
+                log.info("RPC connection lost ({})", e.getMessage());
+            }
+        } finally {
+            if (!closedLocally) {
+                close();
+                onClosed.run();
+            }
+        }
+    }
+
+    private void handleCall(JsonNode message) {
+        String method = message.get("method").asText();
+        JsonNode id = message.get("id");
+        try {
+            JsonNode result = handler.handle(method, message.path("params"));
+            if (id != null) {
+                ObjectNode response = objectMapper.createObjectNode().put("jsonrpc", "2.0");
+                response.set("id", id);
+                response.set("result", result);
+                write(response);
+            }
+        } catch (MethodNotFoundException e) {
+            log.warn("Unknown RPC method: {}", message);
+            respondWithError(id, METHOD_NOT_FOUND, "Method not found: " + method);
+        } catch (Exception e) {
+            log.error("RPC call failed: {}", message, e);
+            respondWithError(id, INTERNAL_ERROR, "Internal error: " + e);
+        }
+    }
+
+    private void respondWithError(JsonNode id, int code, String errorMessage) {
+        if (id == null) {
+            return;
+        }
+        ObjectNode response = objectMapper.createObjectNode().put("jsonrpc", "2.0");
+        response.set("id", id);
+        response.putObject("error").put("code", code).put("message", errorMessage);
+        write(response);
+    }
+
+    private void write(JsonNode message) {
+        try {
+            byte[] bytes = objectMapper.writeValueAsBytes(message);
+            synchronized (out) {
+                out.write(bytes);
+                out.write('\n');
+                out.flush();
+            }
+        } catch (IOException e) {
+            log.warn("Could not send RPC message {}", message.path("method").asText("response"), e);
+        }
+    }
+}

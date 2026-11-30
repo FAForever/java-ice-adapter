@@ -70,16 +70,7 @@ final class RpcClient implements AutoCloseable {
         long id = ids.incrementAndGet();
         CompletableFuture<JsonNode> response = new CompletableFuture<>();
         pending.put(id, response);
-
-        ObjectNode request = MAPPER.createObjectNode();
-        request.put("jsonrpc", "2.0");
-        request.put("id", id);
-        request.put("method", method);
-        request.set("params", MAPPER.valueToTree(params));
-        synchronized (out) {
-            out.write((MAPPER.writeValueAsString(request) + "\n").getBytes(StandardCharsets.UTF_8));
-            out.flush();
-        }
+        writeRequest(id, method, params);
 
         try {
             JsonNode reply = response.get(CALL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
@@ -91,6 +82,26 @@ final class RpcClient implements AutoCloseable {
             throw new TimeoutException(method + " got no response within " + CALL_TIMEOUT);
         } finally {
             pending.remove(id);
+        }
+    }
+
+    /**
+     * Sends a request without waiting for its response, for a call such as {@code quit} that the adapter may not
+     * live to answer.
+     */
+    void send(String method, Object... params) throws IOException {
+        writeRequest(ids.incrementAndGet(), method, params);
+    }
+
+    private void writeRequest(long id, String method, Object[] params) throws IOException {
+        ObjectNode request = MAPPER.createObjectNode();
+        request.put("jsonrpc", "2.0");
+        request.put("id", id);
+        request.put("method", method);
+        request.set("params", MAPPER.valueToTree(params));
+        synchronized (out) {
+            out.write((MAPPER.writeValueAsString(request) + "\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
         }
     }
 

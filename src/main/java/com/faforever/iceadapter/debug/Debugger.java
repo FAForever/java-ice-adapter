@@ -1,8 +1,8 @@
 package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.ice.Peer;
+import com.faforever.iceadapter.rpc.JsonRpcConnection;
 import com.faforever.iceadapter.telemetry.CoturnServer;
-import com.nbarraille.jjsonrpc.JJsonPeer;
 import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
 
@@ -10,7 +10,7 @@ public interface Debugger {
 
     void startupComplete();
 
-    void rpcStarted(CompletableFuture<JJsonPeer> peerFuture);
+    void rpcStarted(CompletableFuture<JsonRpcConnection> peerFuture);
 
     void gpgnetStarted();
 
