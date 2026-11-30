@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 /**
@@ -26,16 +27,21 @@ final class PeerSessions {
             if (!n.method().equals("onIceMsg")) {
                 return;
             }
-            IceAdapterProcess target = to.get();
-            if (target == null || !target.process.isAlive()) {
-                return;
-            }
-            Thread.startVirtualThread(() -> {
+            // params: localPlayerId, remotePlayerId, msg
+            String msg = n.params().get(2).asText();
+            from.relay("Relaying ICE message from " + from.login, () -> {
+                IceAdapterProcess target = to.get();
+                if (target == null || !target.process.isAlive()) {
+                    return null;
+                }
                 try {
-                    // params: localPlayerId, remotePlayerId, msg
-                    target.rpc.call("iceMsg", from.playerId, n.params().get(2).asText());
+                    return target.rpc.call("iceMsg", from.playerId, msg);
                 } catch (Exception e) {
-                    throw new IllegalStateException("Relaying ICE message " + from.login + " -> " + target.login, e);
+                    if (!target.process.isAlive()) {
+                        // Died while the message was on its way, which is what the drop above covers.
+                        return null;
+                    }
+                    throw e;
                 }
             });
         });
@@ -61,13 +67,26 @@ final class PeerSessions {
     static void awaitConnected(
             IceAdapterProcess local, IceAdapterProcess remote, boolean connected, int mark, Duration timeout)
             throws Exception {
-        local.rpc.awaitSince(
-                mark,
-                "onConnected " + local.playerId + " -> " + remote.playerId + " " + connected,
-                n -> n.method().equals("onConnected")
-                        && n.params().get(1).asInt() == remote.playerId
-                        && n.params().get(2).asBoolean() == connected,
-                timeout);
+        try {
+            local.rpc.awaitSince(
+                    mark,
+                    "onConnected " + local.playerId + " -> " + remote.playerId + " " + connected,
+                    n -> n.method().equals("onConnected")
+                            && n.params().get(1).asInt() == remote.playerId
+                            && n.params().get(2).asBoolean() == connected,
+                    timeout);
+        } catch (TimeoutException e) {
+            // A relay that failed is the likelier cause than ICE; show it rather than only the timeout.
+            local.relayFailures().forEach(e::addSuppressed);
+            remote.relayFailures().forEach(e::addSuppressed);
+            throw e;
+        }
+        assertThat(local.relayFailures())
+                .as("ICE relay failures from " + local.login)
+                .isEmpty();
+        assertThat(remote.relayFailures())
+                .as("ICE relay failures from " + remote.login)
+                .isEmpty();
     }
 
     static void assertRelayConnected(IceAdapterProcess local, IceAdapterProcess remote, boolean offerer)

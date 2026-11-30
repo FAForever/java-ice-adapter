@@ -50,6 +50,17 @@ final class MockGameProcess implements AutoCloseable {
                 .orElse(0L);
     }
 
+    /**
+     * Forward jumps in {@code senderId}'s sequence numbers as of this game's latest progress line, or 0. The
+     * first datagram sets the baseline, so datagrams the adapter dropped before the peers connected do not
+     * count.
+     */
+    long gapsFrom(int senderId) throws IOException {
+        return process.findLine(Pattern.compile(progressLine(senderId)))
+                .map(match -> Long.parseLong(match.group(2)))
+                .orElse(0L);
+    }
+
     /** Waits until this game has received at least {@code datagrams} datagrams from {@code senderId}. */
     long awaitTrafficFrom(int senderId, long datagrams, Duration timeout)
             throws IOException, InterruptedException, TimeoutException {

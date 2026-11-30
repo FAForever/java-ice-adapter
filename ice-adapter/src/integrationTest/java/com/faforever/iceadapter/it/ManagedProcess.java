@@ -1,8 +1,11 @@
 package com.faforever.iceadapter.it;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.DatagramSocket;
 import java.net.ServerSocket;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,6 +35,11 @@ class ManagedProcess implements AutoCloseable {
     private final String name;
     private final Process process;
     private final Path logFile;
+
+    // Output read so far, guarded by this.
+    private final List<String> lines = new ArrayList<>();
+    private final ByteArrayOutputStream partialLine = new ByteArrayOutputStream();
+    private long readPosition;
 
     ManagedProcess(String name, List<String> javaArgs, Map<String, String> env, Path logDir) throws IOException {
         this.name = name;
@@ -77,12 +85,43 @@ class ManagedProcess implements AutoCloseable {
         }
     }
 
-    Optional<Matcher> findLine(Pattern pattern) throws IOException {
-        return lines().stream().map(pattern::matcher).filter(Matcher::find).reduce((first, last) -> last);
+    /** The last output line matching {@code pattern} so far. */
+    synchronized Optional<Matcher> findLine(Pattern pattern) throws IOException {
+        readNewOutput();
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            Matcher matcher = pattern.matcher(lines.get(i));
+            if (matcher.find()) {
+                return Optional.of(matcher);
+            }
+        }
+        return Optional.empty();
     }
 
-    List<String> lines() throws IOException {
-        return Files.readAllLines(logFile, StandardCharsets.UTF_8);
+    /**
+     * Appends the lines written since the last call. Polling re-reads nothing, which matters for an adapter
+     * that logs at DEBUG for minutes. A line still being written is kept back until its newline arrives.
+     */
+    private void readNewOutput() throws IOException {
+        try (SeekableByteChannel channel = Files.newByteChannel(logFile)) {
+            channel.position(readPosition);
+            ByteBuffer buffer = ByteBuffer.allocate(64 * 1024);
+            int read;
+            while ((read = channel.read(buffer)) > 0) {
+                readPosition += read;
+                buffer.flip();
+                while (buffer.hasRemaining()) {
+                    byte b = buffer.get();
+                    if (b == '\n') {
+                        String line = partialLine.toString(StandardCharsets.UTF_8);
+                        lines.add(line.endsWith("\r") ? line.substring(0, line.length() - 1) : line);
+                        partialLine.reset();
+                    } else {
+                        partialLine.write(b);
+                    }
+                }
+                buffer.clear();
+            }
+        }
     }
 
     Path logFile() {

@@ -3,6 +3,7 @@ package com.faforever.iceadapter.it;
 import static com.faforever.iceadapter.it.PeerSessions.TIMEOUT;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
@@ -161,14 +162,12 @@ class ReconnectIT {
 
     private static void awaitNoRelays(IceAdapterProcess adapter) throws Exception {
         long deadline = System.nanoTime() + TIMEOUT.toNanos();
-        while (!adapter.rpc.status().path("relays").isEmpty()) {
-            if (System.nanoTime() > deadline) {
-                assertThat(adapter.rpc.status().path("relays"))
-                        .as("relays after the game crashed")
-                        .isEmpty();
-            }
+        JsonNode relays = adapter.rpc.status().path("relays");
+        while (!relays.isEmpty() && System.nanoTime() < deadline) {
             Thread.sleep(100);
+            relays = adapter.rpc.status().path("relays");
         }
+        assertThat(relays).as("relays after the game crashed").isEmpty();
     }
 
     private static void assertTrafficResumes(MockGameProcess game, int senderId) throws Exception {

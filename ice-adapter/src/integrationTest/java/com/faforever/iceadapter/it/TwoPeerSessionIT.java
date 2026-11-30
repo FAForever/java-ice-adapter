@@ -37,6 +37,13 @@ class TwoPeerSessionIT {
                         .isGreaterThanOrEqualTo(10);
                 assertThat(joinerGame.awaitTrafficFrom(host.playerId, 10, TIMEOUT))
                         .isGreaterThanOrEqualTo(10);
+                // Nothing on loopback should lose a datagram once the tunnel is up.
+                assertThat(hostGame.gapsFrom(joiner.playerId))
+                        .as("gaps in traffic from bob")
+                        .isZero();
+                assertThat(joinerGame.gapsFrom(host.playerId))
+                        .as("gaps in traffic from alice")
+                        .isZero();
 
                 PeerSessions.assertRelayConnected(host, joiner, true);
                 PeerSessions.assertRelayConnected(joiner, host, false);

@@ -101,7 +101,11 @@ tasks.register("downloadMockGame") {
         def target = mockGameJar.get().asFile
         def url = "https://github.com/md-173/faf-test-harness/releases/download/${fafTestHarnessVersion}/mock-game-${fafTestHarnessVersion}-all.jar"
         target.parentFile.mkdirs()
-        URI.create(url).toURL().withInputStream { input -> target.withOutputStream { it << input } }
+        // Bounded, so a stalled download fails the build instead of running into the CI job's timeout.
+        def connection = URI.create(url).toURL().openConnection()
+        connection.connectTimeout = 30_000
+        connection.readTimeout = 60_000
+        connection.inputStream.withStream { input -> target.withOutputStream { it << input } }
         def actual = java.security.MessageDigest.getInstance("SHA-256").digest(target.bytes).encodeHex().toString()
         if (actual != mockGameSha256) {
             target.delete()
