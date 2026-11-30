@@ -14,8 +14,10 @@ import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Two adapters that can only talk through a real coturn server ({@code --force-turn-relay}), so the whole TURN client
- * path of ice4j is in play: allocation, permissions, channel binds and the teardown of relayed candidates.
+ * Two adapters that can only talk through a real coturn server ({@code --force-turn-relay}), so the happy path of
+ * ice4j's TURN client is in play: allocation, permissions and channel binds, and a connection that comes back after a
+ * reconnect. It does not cover misbehaving TURN servers, permission refusals or races when freeing relayed
+ * candidates.
  * Skipped when no Docker daemon is available, unless {@code ICE_IT_REQUIRE_TURN} is set (as in CI), which makes
  * that a failure.
  */
@@ -60,9 +62,17 @@ class TurnRelayIT {
         }
     }
 
-    /** Every reconnect frees the old relayed agent while the game traffic is still flowing through it. */
+    /**
+     * Replaces the peer five times in a row, each time freeing the old agent and its relayed candidates, and checks
+     * that the connection comes back and carries traffic every time.
+     *
+     * <p>This does <em>not</em> reliably catch the ice4j {@code Agent.free()} deadlock on relayed candidates that
+     * {@code AgentUtil.free} works around (#97). With that workaround removed, this test and a variant that reconnected
+     * mid-ICE under a flood of game traffic (about 500 frees per run) still passed, so do not rely on it to decide
+     * whether the workaround can go.
+     */
     @Test
-    void repeatedReconnectsThroughTurnDoNotHang(TestInfo testInfo) throws Exception {
+    void repeatedReconnectsThroughTurnRebuildTheConnection(TestInfo testInfo) throws Exception {
         Path logDir = IntegrationTestSupport.logDir(testInfo);
 
         try (CoturnServer coturn = CoturnServer.start(logDir);
