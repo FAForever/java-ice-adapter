@@ -1,11 +1,13 @@
 package com.faforever.iceadapter.it;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -55,8 +57,8 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
     }
 
     @Override
-    public void beforeEach(ExtensionContext context) {
-        logDir = IntegrationTestSupport.logDir(
+    public void beforeEach(ExtensionContext context) throws IOException {
+        logDir = IntegrationTestSupport.newRunLogDir(
                 context.getRequiredTestClass(), context.getRequiredTestMethod().getName());
     }
 
@@ -75,6 +77,8 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
             }
         }
         resources.clear();
+        Optional<Throwable> outcome = context.getExecutionException();
+        IntegrationTestSupport.finishRun(logDir, outcome.isPresent() ? outcome : Optional.ofNullable(failure));
         if (failure != null) {
             throw failure;
         }

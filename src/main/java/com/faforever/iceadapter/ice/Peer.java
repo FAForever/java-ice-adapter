@@ -37,6 +37,7 @@ public class Peer {
     private final PeerIceModule ice = new PeerIceModule(this);
     private final DatagramSocket faSocket; // Socket on which we are listening for FA / sending data to FA
     private final Lock lockSocketSend = new ReentrantLock();
+    private final PeerTrafficStats traffic;
 
     public Peer(GameSession gameSession, int remoteId, String remoteLogin, boolean localOffer, int preferredPort) {
         this.gameSession = gameSession;
@@ -44,6 +45,7 @@ public class Peer {
         this.remoteLogin = remoteLogin;
         this.localOffer = localOffer;
         this.preferredPort = preferredPort;
+        this.traffic = new PeerTrafficStats(getPeerIdentifier());
 
         log.debug(
                 "Peer created: {}, localOffer: {}, preferredPort: {}", getPeerIdentifier(), localOffer, preferredPort);
@@ -90,8 +92,10 @@ public class Peer {
                 DatagramPacket packet =
                         new DatagramPacket(data, offset, length, LOOPBACK_ADDRESS, GPGNetServer.getLobbyPort());
                 faSocket.send(packet);
+                traffic.writtenToGame(packet.getPort());
             } catch (UnknownHostException e) {
             } catch (IOException e) {
+                traffic.writeToGameFailed();
                 if (closing) {
                     log.debug(
                             "Ignoring error the send packet because the connection was closed {}", getPeerIdentifier());
@@ -116,6 +120,7 @@ public class Peer {
             try {
                 packet.setLength(data.length);
                 faSocket.receive(packet);
+                traffic.readFromGame(faSocket.getLocalPort());
                 ice.onFaDataReceived(data, packet.getLength());
             } catch (IOException e) {
                 if (closing) {
@@ -131,7 +136,12 @@ public class Peer {
                 return;
             }
         }
-        log.debug("No longer listening for messages from FA");
+        log.debug(
+                "No longer listening for messages from FA for peer {} (interrupted: {}, session replaced: {}, closing: {})",
+                getPeerIdentifier(),
+                Thread.currentThread().isInterrupted(),
+                IceAdapter.getGameSession() != gameSession,
+                closing);
     }
 
     public void close() {
@@ -143,6 +153,7 @@ public class Peer {
 
         closing = true;
         faSocket.close();
+        traffic.logTotals();
 
         ice.close();
     }
