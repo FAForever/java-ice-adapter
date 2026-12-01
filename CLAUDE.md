@@ -64,6 +64,16 @@ Building blocks:
 - Force pushes may be blocked by the permission check; then ask the maintainer to run them with
   `! git push --force-with-lease=...`.
 
+## Before creating a PR
+
+- Run `git fetch origin` and check for new commits on the base branch:
+  `git log --oneline HEAD..origin/master`.
+- If there are any, rebase onto them with `git rebase origin/master`.
+- After rebasing, run the tests again. If the branch was already pushed, push with
+  `--force-with-lease`.
+- For a PR based on another PR's branch, rebase onto that branch instead. Once that PR is merged,
+  rebase onto `master` and change the PR's base.
+
 ## ice4j behaviour worth knowing
 
 - The component socket fixes its active socket at the first nominated pair.
