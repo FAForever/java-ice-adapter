@@ -7,6 +7,7 @@ import com.faforever.iceadapter.it.GpgNetMessage.GameState;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -97,11 +98,18 @@ class MatchLifecycleIT {
         alice.adapter().rpc.abort();
 
         alice.awaitLog("Lost connection to the RPC client. GameState: LAUNCHING, NOT STOPPING!");
+        // It shows its info window instead, to tell the player it stays. The jar CI builds has no JavaFX, and
+        // without a display JavaFX can't start, so here the attempt ends in one of these two lines.
+        alice.awaitLog("Could not create debug window, no JavaFX found|DebugWindows stopped");
         lobby.awaitTrafficResumes(alice, bob);
         assertThat(alice.game().awaitExit(MATCH)).as("alice's game exit code").isZero();
         assertThat(alice.adapter().process.isAlive())
                 .as("alice's adapter after the match")
                 .isTrue();
+        // Checked last, long after the window attempt, so an exception it threw has made it into the log.
+        assertThat(alice.adapter().process.findLine(Pattern.compile("Exception in thread")))
+                .as("uncaught exception in alice's adapter")
+                .isEmpty();
     }
 
     /** {@code player}'s adapter reported no peer going up or down after {@code since}. */
