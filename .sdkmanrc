@@ -1,0 +1,2 @@
+# Enable auto-env through the sdkman_auto_env config, or run `sdk env` in this directory.
+java=25.0.5.1+2-tem
