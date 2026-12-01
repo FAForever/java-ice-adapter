@@ -58,8 +58,6 @@ Building blocks:
 
 ## Repo conventions
 
-- Never commit `LOG_DIR_IS_UNDEFINED/` or `src/test/java/HarvesterTest.java`. They are the
-  maintainer's local files, so stage paths explicitly instead of `git add src` or `git add .`.
 - Commit and push only when asked. Branch off `master`, one PR per topic.
 - CodeRabbit reviews PRs. Reply in the comment thread once a finding is fixed. Its free tier runs out
   after a few reviews and resets after about an hour.
