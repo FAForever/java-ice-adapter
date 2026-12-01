@@ -396,6 +396,7 @@ public class PeerIceModule {
 
         // We are connected
         connected = true;
+        peer.getTraffic().iceConnected();
         rpcService.onConnected(IceAdapter.getId(), peer.getRemoteId(), true);
         setState(CONNECTED);
 
@@ -474,7 +475,12 @@ public class PeerIceModule {
         byte[] data = new byte[length + 1];
         data[0] = 'd';
         System.arraycopy(faData, 0, data, 1, length);
+        if (!connected || component == null) {
+            peer.getTraffic().droppedNotConnected();
+            return;
+        }
         sendViaIce(data, 0, data.length);
+        peer.getTraffic().sentViaIce();
     }
 
     /**
@@ -525,6 +531,7 @@ public class PeerIceModule {
 
                 if (data[0] == 'd') {
                     // Received data
+                    peer.getTraffic().receivedViaIce();
                     peer.onIceDataReceived(data, 1, packet.getLength() - 1);
                 } else if (data[0] == 'e') {
                     // Received echo req/res

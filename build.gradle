@@ -137,7 +137,61 @@ tasks.register("downloadMockGame") {
     }
 }
 
+/**
+ * Lists the runs of an integration test task that failed in this build, and copies their logs to
+ * build/integration-test-failures/<task> for CI to upload on their own. Each run of a test logs into its own
+ * directory with a result.txt (see IntegrationTestSupport); failed runs of earlier builds are kept there too, so only
+ * results written since the task started count. On GitHub Actions the list also goes to the job summary.
+ */
+def reportFailedIntegrationTestRuns = { String testTaskName, File logRoot, File failureRoot, long since ->
+    def failed = logRoot.exists()
+            ? fileTree(logRoot) { include("**/result.txt") }.files
+                .findAll { it.lastModified() >= since && it.readLines().first() == "FAILED" }
+                .collect { it.parentFile }
+                .sort()
+            : []
+    project.delete(failureRoot)
+    if (failed.isEmpty()) {
+        return
+    }
+
+    def summary = new StringBuilder("### ${failed.size()} failed ${testTaskName} run(s)\n\n")
+    logger.lifecycle("${failed.size()} failed ${testTaskName} run(s); their logs are copied to ${failureRoot}:")
+    failed.each { File run ->
+        String name = logRoot.toPath().relativize(run.toPath()).toString().replace('\\', '/')
+        // result.txt holds FAILED, a blank line, then the stack trace; its first line is the exception message.
+        String failure = run.toPath().resolve("result.txt").readLines().drop(2).find { !it.isBlank() } ?: "(no message)"
+        if (failure.length() > 300) {
+            failure = failure.take(300) + " …"
+        }
+        logger.lifecycle("  ${name}\n    ${failure}\n    logs: ${run}")
+        summary.append("- **${name}**: `${failure.replace('`', "'")}`\n")
+        project.copy {
+            from(run)
+            into(new File(failureRoot, name))
+        }
+    }
+
+    String stepSummary = System.getenv("GITHUB_STEP_SUMMARY")
+    if (stepSummary) {
+        summary.append("\nTheir logs are in this job's `*-failures` artifact.\n")
+        new File(stepSummary) << summary.toString()
+    }
+}
+
 def registerIntegrationTest = { String taskName, String taskDescription, Closure<?> selectTags ->
+    def logRoot = layout.buildDirectory.dir("integration-test-logs").get().asFile
+    def failureRoot = layout.buildDirectory.dir("integration-test-failures/${taskName}").get().asFile
+    long started = Long.MAX_VALUE
+
+    def report = tasks.register("${taskName}FailureReport") {
+        description = "Lists the runs of ${taskName} that failed and gathers their logs."
+        group = "verification"
+        doLast {
+            reportFailedIntegrationTestRuns(taskName, logRoot, failureRoot, started)
+        }
+    }
+
     tasks.register(taskName, Test) {
         description = taskDescription
         group = "verification"
@@ -150,7 +204,10 @@ def registerIntegrationTest = { String taskName, String taskDescription, Closure
 
         def logDir = layout.buildDirectory.dir("integration-test-logs")
         outputs.dir(logDir)
+        finalizedBy(report)
         doFirst {
+            // A second's slack: some file systems store modification times in whole seconds.
+            started = System.currentTimeMillis() - 1000
             systemProperty("iceAdapter.jar", tasks.shadowJar.archiveFile.get().asFile.absolutePath)
             systemProperty("mockGame.jar", mockGameJar.get().asFile.absolutePath)
             systemProperty("integrationTest.logDir", logDir.get().asFile.absolutePath)
