@@ -45,24 +45,23 @@ final class Link {
     private void awaitConnected(boolean connected, Mark since, Duration timeout) throws Exception {
         try {
             local.adapter()
-                    .rpc
-                    .awaitSince(
+                    .events
+                    .await(
                             since.of(local.adapter()),
-                            "onConnected " + this + " " + connected,
-                            n -> n.method().equals("onConnected")
-                                    && n.params().get(1).asInt() == remote.id()
-                                    && n.params().get(2).asBoolean() == connected,
+                            AdapterEvent.PeerConnected.class,
+                            p -> p.remoteId() == remote.id() && p.connected() == connected,
+                            this + (connected ? " up" : " down"),
                             timeout);
         } catch (TimeoutException e) {
             // A relay that failed is the likelier cause than ICE; show it rather than only the timeout.
-            local.adapter().relayFailures().forEach(e::addSuppressed);
-            remote.adapter().relayFailures().forEach(e::addSuppressed);
+            lobby.signalling().failuresFrom(local).forEach(e::addSuppressed);
+            lobby.signalling().failuresFrom(remote).forEach(e::addSuppressed);
             throw e;
         }
-        assertThat(local.adapter().relayFailures())
+        assertThat(lobby.signalling().failuresFrom(local))
                 .as("ICE relay failures from " + local.login())
                 .isEmpty();
-        assertThat(remote.adapter().relayFailures())
+        assertThat(lobby.signalling().failuresFrom(remote))
                 .as("ICE relay failures from " + remote.login())
                 .isEmpty();
     }

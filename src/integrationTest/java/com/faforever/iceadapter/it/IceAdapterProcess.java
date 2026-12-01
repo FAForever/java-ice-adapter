@@ -9,12 +9,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
-/** The adapter jar under test, started the way the FAF client starts it, with an RPC client attached. */
+/**
+ * The adapter jar under test, started the way the FAF client starts it, with the client's connection attached:
+ * {@link #control} to tell it what to do, {@link #events} for what it reported.
+ */
 final class IceAdapterProcess implements AutoCloseable {
 
     final int playerId;
@@ -23,16 +22,11 @@ final class IceAdapterProcess implements AutoCloseable {
     final int gpgNetPort;
     final int lobbyPort;
     final ManagedProcess process;
+    final AdapterControl control;
+    final AdapterEvents events;
+
+    /** The raw JSON-RPC connection, for tests of the protocol itself and for RPC-based signalling. */
     final RpcClient rpc;
-
-    /**
-     * Forwards this adapter's ICE messages one at a time, in the order it sent them, as the lobby server's
-     * single connection does. A reconnect sends a new candidates message, and an older one overtaking it
-     * would hand the remote ICE agent stale candidates.
-     */
-    private final ExecutorService iceRelay;
-
-    private final List<Exception> relayFailures = new CopyOnWriteArrayList<>();
 
     private IceAdapterProcess(
             int playerId,
@@ -41,6 +35,7 @@ final class IceAdapterProcess implements AutoCloseable {
             int gpgNetPort,
             int lobbyPort,
             ManagedProcess process,
+            AdapterEvents events,
             RpcClient rpc) {
         this.playerId = playerId;
         this.login = login;
@@ -48,9 +43,9 @@ final class IceAdapterProcess implements AutoCloseable {
         this.gpgNetPort = gpgNetPort;
         this.lobbyPort = lobbyPort;
         this.process = process;
+        this.events = events;
         this.rpc = rpc;
-        this.iceRelay = Executors.newSingleThreadExecutor(
-                Thread.ofVirtual().name("ice-relay-" + login).factory());
+        this.control = new RpcAdapterControl(rpc);
     }
 
     static IceAdapterProcess start(int playerId, String login, int gameId, Path logDir) throws Exception {
@@ -93,7 +88,9 @@ final class IceAdapterProcess implements AutoCloseable {
                 Map.of("LOG_DIR", logDir.resolve("ice-adapter-" + login).toString()),
                 logDir);
         try {
-            RpcClient rpc = RpcClient.connect(rpcPort, Duration.ofSeconds(30));
+            AdapterEvents events = new AdapterEvents();
+            RpcClient rpc =
+                    RpcClient.connect(rpcPort, Duration.ofSeconds(30), n -> events.record(RpcAdapterControl.decode(n)));
             // An adapter that cannot bind its RPC port logs the error and runs on, so make sure the port
             // answers as this adapter rather than as something else that holds it.
             int answeringId = rpc.status().path("options").path("player_id").asInt();
@@ -102,28 +99,12 @@ final class IceAdapterProcess implements AutoCloseable {
                 throw new IllegalStateException("RPC port " + rpcPort + " answered as player " + answeringId + ", not "
                         + playerId + "; see " + process.logFile());
             }
-            return new IceAdapterProcess(playerId, login, rpcPort, gpgNetPort, lobbyPort, process, rpc);
+            return new IceAdapterProcess(playerId, login, rpcPort, gpgNetPort, lobbyPort, process, events, rpc);
         } catch (Exception e) {
             // Includes the interrupt of a JUnit timeout: start() never returned, so no caller can close it.
             process.close();
             throw e;
         }
-    }
-
-    /** Runs {@code task} after every relay submitted before it; a failure is kept for {@link #relayFailures()}. */
-    void relay(String description, Callable<?> task) {
-        iceRelay.execute(() -> {
-            try {
-                task.call();
-            } catch (Exception e) {
-                relayFailures.add(new IllegalStateException(description, e));
-            }
-        });
-    }
-
-    /** Relays from this adapter that failed, so a test that then times out can say why. */
-    List<Exception> relayFailures() {
-        return List.copyOf(relayFailures);
     }
 
     /** Starts a mock game connected to this adapter's GPGNet port. */
@@ -133,7 +114,6 @@ final class IceAdapterProcess implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
-        iceRelay.shutdownNow();
         try {
             rpc.close();
         } finally {

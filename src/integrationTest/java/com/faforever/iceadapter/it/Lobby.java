@@ -15,8 +15,9 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 
 /**
  * A custom game's lobby, with the test in the place of the lobby server and every player's FAF client: it starts
- * the players, routes their ICE messages, and makes the host/join/connect/disconnect calls in the order the
- * server and client make them.
+ * the players, decides whose signalling messages reach whom, and tells the adapters to host/join/connect/disconnect
+ * in the order the server and client do. How those reach the adapters is up to {@link AdapterControl} and {@link
+ * Signalling}.
  *
  * <p>Register it per test with {@code @RegisterExtension final Lobby lobby = new Lobby(GAME_ID);}. It gives each
  * test its own log directory and closes every process it started when the test ends.
@@ -37,7 +38,7 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
     private final List<Player> started = new CopyOnWriteArrayList<>();
     private final Map<String, Integer> startsPerLogin = new HashMap<>();
 
-    /** Where the server routes ICE messages, by player id: the running adapter of each player. */
+    /** Where the server routes signalling messages, by player id: the running adapter of each player. */
     private final Map<Integer, Player> routing = new ConcurrentHashMap<>();
 
     /** The players in the game, host first, in the order they joined. */
@@ -45,6 +46,8 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
 
     /** For each pair of player ids, lower id first, the id of the one told to offer. */
     private final Map<List<Integer>, Integer> offerers = new ConcurrentHashMap<>();
+
+    private final Signalling signalling = new RpcRelaySignalling(routing::get);
 
     Lobby(int gameId) {
         this.gameId = gameId;
@@ -107,7 +110,7 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
 
     /** {@code player} hosts the game. */
     void host(Player player) throws Exception {
-        player.adapter().rpc.call("hostGame", MAP);
+        player.adapter().control.hostGame(MAP);
         members.clear();
         members.add(player);
     }
@@ -124,7 +127,7 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
                 .toList();
         Mark mark = mark();
 
-        joiner.adapter().rpc.call("joinGame", host.login(), host.id());
+        joiner.adapter().control.joinGame(host.login(), host.id());
         connectToPeer(host, joiner, true);
         for (Player other : others) {
             connectToPeer(other, joiner, false);
@@ -154,7 +157,7 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
 
     /**
      * {@code leaver} leaves: its client closes game and adapter, the server stops routing to it, and every remaining
-     * client calls {@code disconnectFromPeer}. Returns once each remaining adapter has dropped the leaver and its
+     * client tells its adapter to disconnect from the leaver. Returns once each remaining adapter has dropped the leaver and its
      * game has answered with {@code Disconnected}.
      */
     void leave(Player leaver) throws Exception {
@@ -162,7 +165,7 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
         leaver.close();
         for (Player remaining : members) {
             Mark mark = mark();
-            remaining.adapter().rpc.call("disconnectFromPeer", leaver.id());
+            remaining.adapter().control.disconnectFromPeer(leaver.id());
             remaining.link(leaver).awaitDown(mark);
             // FA's lobby answers every DisconnectFromPeer with Disconnected and the id; the adapter forwards it.
             remaining.awaitGpgNet(mark, "Disconnected", Integer.toString(leaver.id()));
@@ -192,7 +195,7 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
     Mark mark() {
         Map<IceAdapterProcess, Integer> positions = new HashMap<>();
         for (Player player : started) {
-            positions.put(player.adapter(), player.adapter().rpc.mark());
+            positions.put(player.adapter(), player.adapter().events.mark());
         }
         return new Mark(positions);
     }
@@ -216,12 +219,20 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
         return offerer == local.id();
     }
 
-    /** Called by {@link Player.Builder#start()} as soon as the adapter runs. */
-    void started(Player player) {
+    /** How this lobby's adapters reach each other. */
+    Signalling signalling() {
+        return signalling;
+    }
+
+    /**
+     * Called by {@link Player.Builder#start()} as soon as the adapter runs: from now on it is closed after the test,
+     * reachable for the others, and attached to signalling with {@code iceServers}.
+     */
+    void started(Player player, List<Map<String, Object>> iceServers) throws Exception {
         resources.addFirst(player);
         started.add(player);
         routing.put(player.id(), player);
-        relayIceMessages(player);
+        signalling.attach(player, iceServers);
     }
 
     Path logDirFor(String login) {
@@ -233,7 +244,7 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
         if (offer) {
             offerers.put(pair(local, remote), local.id());
         }
-        local.adapter().rpc.call("connectToPeer", remote.login(), remote.id(), offer);
+        local.adapter().control.connectToPeer(remote.login(), remote.id(), offer);
     }
 
     private static void awaitUp(Player a, Player b, Mark mark) throws Exception {
@@ -245,37 +256,6 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
     private void drop(Player player) {
         routing.remove(player.id(), player);
         members.remove(player);
-    }
-
-    /**
-     * Forwards {@code from}'s ICE messages to whichever adapter currently runs for the addressed player. Messages for
-     * a player with none, or whose adapter died, are dropped, as the server drops them for a player who left.
-     */
-    private void relayIceMessages(Player from) {
-        IceAdapterProcess adapter = from.adapter();
-        adapter.rpc.onNotification(n -> {
-            if (!n.method().equals("onIceMsg")) {
-                return;
-            }
-            // params: localPlayerId, remotePlayerId, msg
-            int remotePlayerId = n.params().get(1).asInt();
-            String msg = n.params().get(2).asText();
-            adapter.relay("Relaying ICE message " + from.id() + " -> " + remotePlayerId, () -> {
-                Player target = routing.get(remotePlayerId);
-                if (target == null || !target.adapter().process.isAlive()) {
-                    return null;
-                }
-                try {
-                    return target.adapter().rpc.call("iceMsg", from.id(), msg);
-                } catch (Exception e) {
-                    if (!target.adapter().process.isAlive()) {
-                        // Died while the message was on its way, which is what the drop above covers.
-                        return null;
-                    }
-                    throw e;
-                }
-            });
-        });
     }
 
     private static List<Integer> pair(Player a, Player b) {

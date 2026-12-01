@@ -38,7 +38,7 @@ final class Player implements AutoCloseable {
         return options.login;
     }
 
-    /** The adapter, for what this class does not cover: raw RPC calls, its process and log. */
+    /** The adapter, for what this class does not cover: its process, ports, and the raw RPC protocol. */
     IceAdapterProcess adapter() {
         return adapter;
     }
@@ -53,9 +53,14 @@ final class Player implements AutoCloseable {
         return new Link(lobby, this, remote);
     }
 
+    /** The adapter's status document. */
+    JsonNode status() throws Exception {
+        return adapter.control.status();
+    }
+
     /** The {@code relays} block of the adapter's status: one entry per peer it has. */
     JsonNode relays() throws Exception {
-        return adapter.rpc.status().path("relays");
+        return status().path("relays");
     }
 
     /** Waits until this player's game has received at least 10 datagrams from {@code sender}. */
@@ -75,17 +80,25 @@ final class Player implements AutoCloseable {
 
     /** Waits for the adapter to forward a GPGNet message from the game after {@code since}. */
     void awaitGpgNet(Mark since, String header, String firstArgument) throws Exception {
-        adapter.rpc.awaitGpgNetMessageSince(since.of(adapter), header, firstArgument, Lobby.TIMEOUT);
+        awaitGpgNet(since.of(adapter), header, firstArgument);
+    }
+
+    private void awaitGpgNet(int mark, String header, String firstArgument) throws Exception {
+        adapter.events.await(
+                mark,
+                AdapterEvent.GpgNetMessage.class,
+                m -> m.header().equals(header) && firstArgument.equals(m.firstArg()),
+                "GPGNet " + header + " " + firstArgument,
+                Lobby.TIMEOUT);
     }
 
     /** Waits for the adapter to report its game as connected or disconnected after {@code since}. */
     void awaitGameConnection(Mark since, boolean connected) throws Exception {
-        String state = connected ? "Connected" : "Disconnected";
-        adapter.rpc.awaitSince(
+        adapter.events.await(
                 since.of(adapter),
-                "onConnectionStateChanged " + state,
-                n -> n.method().equals("onConnectionStateChanged")
-                        && n.params().get(0).asText().equals(state),
+                AdapterEvent.GameConnection.class,
+                c -> c.connected() == connected,
+                "game " + (connected ? "connected" : "disconnected"),
                 Lobby.TIMEOUT);
     }
 
@@ -120,6 +133,7 @@ final class Player implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
+        lobby.signalling().detach(this);
         try {
             if (game != null) {
                 game.close();
@@ -185,7 +199,7 @@ final class Player implements AutoCloseable {
         }
 
         /**
-         * Starts the adapter, hands it the ICE servers, lets the lobby route its ICE messages and, unless {@link
+         * Starts the adapter, attaches it to the lobby's signalling with the ICE servers and, unless {@link
          * #withoutGame()}, starts a game and waits until it is in the lobby.
          */
         Player start() throws Exception {
@@ -193,13 +207,10 @@ final class Player implements AutoCloseable {
             Path logDir = lobby.logDirFor(login);
             IceAdapterProcess adapter = IceAdapterProcess.start(id, login, lobby.gameId(), logDir, adapterOptions);
             Player player = new Player(lobby, options, logDir, adapter);
-            lobby.started(player);
-            if (!iceServers.isEmpty()) {
-                adapter.rpc.call("setIceServers", iceServers);
-            }
+            lobby.started(player, List.copyOf(iceServers));
             if (withGame) {
                 player.game = MockGameProcess.start(adapter, logDir);
-                adapter.rpc.awaitGpgNetMessage("GameState", "Lobby", Lobby.TIMEOUT);
+                player.awaitGpgNet(Mark.START, "GameState", "Lobby");
             }
             return player;
         }

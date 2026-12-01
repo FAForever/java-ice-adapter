@@ -28,7 +28,7 @@ class GpgNetHandshakeIT {
         // The game binds the UDP port the adapter announced in CreateLobby.
         alice.game().process.awaitLine("lobby socket bound on port " + alice.adapter().lobbyPort, Lobby.TIMEOUT);
 
-        JsonNode status = alice.adapter().rpc.status();
+        JsonNode status = alice.status();
         assertThat(status.path("lobby_port").asInt()).isEqualTo(alice.adapter().lobbyPort);
         assertThat(status.path("options").path("player_id").asInt()).isEqualTo(alice.id());
         assertThat(status.path("options").path("player_login").asText()).isEqualTo("alice");
@@ -39,8 +39,7 @@ class GpgNetHandshakeIT {
     void sendToGpgNetReachesTheGame() throws Exception {
         Player alice = lobby.player("alice").start();
 
-        // As the client's IceAdapterApi sends it: the header, then the chunks as one list.
-        alice.adapter().rpc.call("sendToGpgNet", "HostGame", List.of("monument_valley.v0001"));
+        alice.adapter().control.sendToGame("HostGame", List.of("monument_valley.v0001"));
 
         alice.game().process.awaitLine("Setting up game as host", Lobby.TIMEOUT);
     }
