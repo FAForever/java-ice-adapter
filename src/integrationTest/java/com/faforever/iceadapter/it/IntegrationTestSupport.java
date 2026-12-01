@@ -38,7 +38,8 @@ final class IntegrationTestSupport {
      */
     static Path newRunLogDir(Class<?> testClass, String testMethod) throws IOException {
         String base = System.getProperty("integrationTest.logDir", "build/integration-test-logs");
-        Path testDir = Path.of(base, testClass.getSimpleName(), testMethod);
+        // Absolute, because the processes run in this directory and get paths in it as arguments.
+        Path testDir = Path.of(base, testClass.getSimpleName(), testMethod).toAbsolutePath();
         Files.createDirectories(testDir);
         String name = RUN_NAME.format(LocalDateTime.now());
         Path runDir = testDir.resolve(name);
@@ -60,6 +61,9 @@ final class IntegrationTestSupport {
                 })
                 .orElse(PASSED + "\n");
         Files.writeString(runDir.resolve(RESULT_FILE), result);
+        if (failure.isEmpty()) {
+            deleteFlightRecordings(runDir);
+        }
 
         List<Path> passedRuns;
         try (Stream<Path> runs = Files.list(runDir.getParent())) {
@@ -75,6 +79,27 @@ final class IntegrationTestSupport {
             return Files.readString(runDir.resolve(RESULT_FILE)).startsWith(PASSED);
         } catch (IOException e) {
             return false;
+        }
+    }
+
+    /**
+     * Flight recordings run to megabytes per adapter and are only worth keeping for a run that failed: the {@code .jfr}
+     * files and the {@code jfr-*} repositories.
+     */
+    private static void deleteFlightRecordings(Path runDir) throws IOException {
+        List<Path> recordings;
+        try (Stream<Path> paths = Files.walk(runDir)) {
+            recordings = paths.filter(path -> {
+                        String name = path.getFileName().toString();
+                        return name.endsWith(".jfr") || name.startsWith("jfr-");
+                    })
+                    .toList();
+        }
+        for (Path recording : recordings) {
+            // A .jfr file inside a repository is gone with its repository.
+            if (Files.exists(recording)) {
+                deleteRecursively(recording);
+            }
         }
     }
 

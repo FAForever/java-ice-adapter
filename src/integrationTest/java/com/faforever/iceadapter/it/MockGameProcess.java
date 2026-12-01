@@ -33,6 +33,8 @@ final class MockGameProcess implements AutoCloseable {
      */
     static MockGameProcess start(IceAdapterProcess adapter, Path logDir, Duration launchAfter) throws IOException {
         String name = "mock-game-" + adapter.login;
+        // The game runs in logDir, so a relative LOG_FILE would resolve against logDir again.
+        logDir = logDir.toAbsolutePath();
         return new MockGameProcess(new ManagedProcess(
                 name,
                 List.of(

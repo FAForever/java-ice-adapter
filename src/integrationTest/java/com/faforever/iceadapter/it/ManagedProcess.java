@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +34,13 @@ class ManagedProcess implements AutoCloseable {
     private static final int PORT_RANGE_END = 32000;
     private static final Set<Integer> HANDED_OUT = ConcurrentHashMap.newKeySet();
 
+    /** The name of the flight recording a process may be started with, see {@link #flightRecorded}. */
+    static final String FLIGHT_RECORDING = "it";
+
     private final String name;
+
+    // Whether the process was started with a flight recording named FLIGHT_RECORDING.
+    private final boolean flightRecorded;
     private final Process process;
     private final Path logFile;
 
@@ -43,6 +51,7 @@ class ManagedProcess implements AutoCloseable {
 
     ManagedProcess(String name, List<String> javaArgs, Map<String, String> env, Path logDir) throws IOException {
         this.name = name;
+        this.flightRecorded = javaArgs.stream().anyMatch(arg -> arg.startsWith("-XX:StartFlightRecording"));
         Files.createDirectories(logDir);
         this.logFile = logDir.resolve(name + ".log");
 
@@ -126,6 +135,92 @@ class ManagedProcess implements AutoCloseable {
 
     Path logFile() {
         return logFile;
+    }
+
+    /**
+     * Writes thread dumps of this process next to its log, through {@code jcmd} of the JDK the tests run on, and
+     * returns where. For a process that stopped answering, they show where it is stuck: {@code Thread.print} with its
+     * lock and deadlock report, and {@code Thread.dump_to_file}, which also lists virtual threads. A process started
+     * with a flight recording named {@value #FLIGHT_RECORDING} also gets that recording dumped, for how it got
+     * there. Never throws; the returned text names each file written, or why it was not.
+     */
+    String dumpThreads() {
+        String stem =
+                name + "-threads-" + DateTimeFormatter.ofPattern("HHmmss-SSS").format(LocalTime.now());
+        Path platform = logFile.resolveSibling(stem + ".txt");
+        Path all = logFile.resolveSibling(stem + "-with-virtual.txt");
+        Path recording = logFile.resolveSibling(stem + ".jfr");
+        Path jcmdOutput = logFile.resolveSibling(stem + "-jcmd.txt");
+        String pid = Long.toString(process.pid());
+        try {
+            String dumps = "thread dumps of " + name + ": " + dump(platform, platform, pid, "Thread.print", "-l")
+                    + ", with virtual threads: " + dump(all, jcmdOutput, pid, "Thread.dump_to_file", jcmdPath(all));
+            if (!flightRecorded) {
+                return dumps;
+            }
+            return dumps + ", flight recording: "
+                    + dump(
+                            recording,
+                            jcmdOutput,
+                            pid,
+                            "JFR.dump",
+                            "name=" + FLIGHT_RECORDING,
+                            "filename=" + jcmdPath(recording));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "no thread dump of " + name + ": interrupted";
+        }
+    }
+
+    /**
+     * Runs jcmd with its output appended to {@code output} and returns {@code result} if jcmd wrote it, or else why
+     * not. Both are checked: jcmd exits non-zero on a rejected argument, but zero when {@code JFR.dump} finds no
+     * recording.
+     */
+    private static String dump(Path result, Path output, String... arguments) throws InterruptedException {
+        try {
+            int exit = jcmd(output, arguments);
+            if (exit != 0) {
+                return "failed, jcmd exited with " + exit + "; see " + output;
+            }
+            if (!Files.isRegularFile(result) || Files.size(result) == 0) {
+                return "not written; see " + output;
+            }
+            return result.toString();
+        } catch (IOException | TimeoutException e) {
+            return "failed: " + e;
+        }
+    }
+
+    private static int jcmd(Path output, String... arguments)
+            throws IOException, InterruptedException, TimeoutException {
+        List<String> command = new ArrayList<>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "jcmd").toString());
+        command.addAll(List.of(arguments));
+        Process jcmd = new ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.appendTo(output.toFile()))
+                .start();
+        try {
+            if (!jcmd.waitFor(30, TimeUnit.SECONDS)) {
+                throw new TimeoutException("jcmd " + String.join(" ", arguments) + " did not finish; see " + output);
+            }
+            return jcmd.exitValue();
+        } finally {
+            // Also when JUnit interrupts the wait: jcmd must not outlive the test.
+            if (jcmd.isAlive()) {
+                jcmd.destroyForcibly();
+            }
+        }
+    }
+
+    /**
+     * {@code path} as a diagnostic command argument. jcmd joins its arguments into one command line that the JVM
+     * splits at spaces again, so the path is quoted; and with forward slashes, which Java accepts on Windows too, so
+     * the parser never sees a backslash.
+     */
+    private static String jcmdPath(Path path) {
+        return '"' + path.toAbsolutePath().toString().replace('\\', '/') + '"';
     }
 
     boolean isAlive() {

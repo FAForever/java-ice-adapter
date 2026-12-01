@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * The client side of the adapter's JSON-RPC interface, at the wire level. Scenario code goes through {@link
@@ -32,6 +33,9 @@ final class RpcClient implements AutoCloseable {
     private final AtomicLong ids = new AtomicLong();
     private final Map<Long, CompletableFuture<JsonNode>> pending = new ConcurrentHashMap<>();
     private final Consumer<Notification> notifications;
+
+    /** Says what to look at when a call goes unanswered, such as a thread dump of the adapter; empty by default. */
+    private volatile Supplier<String> onUnanswered = () -> "";
 
     /** The first response that answers no pending call, such as a parse error, whose id is null. */
     private final CompletableFuture<JsonNode> unmatchedResponses = new CompletableFuture<>();
@@ -67,6 +71,11 @@ final class RpcClient implements AutoCloseable {
         }
     }
 
+    /** Runs {@code clue} when a call times out and adds what it returns to the timeout's message. */
+    void onUnanswered(Supplier<String> clue) {
+        this.onUnanswered = clue;
+    }
+
     JsonNode call(String method, Object... params) throws Exception {
         long id = ids.incrementAndGet();
         CompletableFuture<JsonNode> response = new CompletableFuture<>();
@@ -80,7 +89,9 @@ final class RpcClient implements AutoCloseable {
             }
             return reply.get("result");
         } catch (TimeoutException e) {
-            throw new TimeoutException(method + " got no response within " + CALL_TIMEOUT);
+            String clue = onUnanswered.get();
+            throw new TimeoutException(
+                    method + " got no response within " + CALL_TIMEOUT + (clue.isEmpty() ? "" : "; " + clue));
         } finally {
             pending.remove(id);
         }

@@ -63,6 +63,7 @@ final class IceAdapterProcess implements AutoCloseable {
             AdapterEvents events = new AdapterEvents();
             RpcClient rpc =
                     RpcClient.connect(rpcPort, Duration.ofSeconds(30), n -> events.record(RpcAdapterControl.decode(n)));
+            rpc.onUnanswered(process::dumpThreads);
             // An adapter that cannot bind its RPC port logs the error and runs on, so make sure the port
             // answers as this adapter rather than as something else that holds it.
             int answeringId = rpc.status().path("options").path("player_id").asInt();
@@ -93,6 +94,8 @@ final class IceAdapterProcess implements AutoCloseable {
             int lobbyPort,
             List<String> extraOptions)
             throws IOException {
+        // The adapter runs in logDir, so a relative path in its arguments would resolve against logDir again.
+        logDir = logDir.toAbsolutePath();
         Files.createDirectories(logDir);
         Path logbackConfig = logDir.resolve("logback-headless.xml");
         try (InputStream config = IceAdapterProcess.class.getResourceAsStream("/logback-headless.xml")) {
@@ -102,6 +105,14 @@ final class IceAdapterProcess implements AutoCloseable {
         int telemetryPort = ManagedProcess.freeTcpPort();
 
         List<String> command = new ArrayList<>(List.of(
+                // A flight recording of lock waits, parked threads and every exception thrown, caught or not. Its
+                // repository is next to the log, so even an adapter killed with SIGKILL leaves the recording up to
+                // its last second; a clean exit writes it out whole. Passed runs delete it (see
+                // IntegrationTestSupport).
+                "-XX:StartFlightRecording:name=" + ManagedProcess.FLIGHT_RECORDING
+                        + ",settings=profile,exceptions=all,dumponexit=true,filename="
+                        + logDir.resolve("ice-adapter-" + login + ".jfr"),
+                "-XX:FlightRecorderOptions:repository=" + logDir.resolve("jfr-" + login),
                 "-Djava.awt.headless=true",
                 "-Dlogback.configurationFile=" + logbackConfig.toUri(),
                 "-jar",
