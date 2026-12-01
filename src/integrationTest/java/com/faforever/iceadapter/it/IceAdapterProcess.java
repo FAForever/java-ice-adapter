@@ -63,6 +63,7 @@ final class IceAdapterProcess implements AutoCloseable {
             AdapterEvents events = new AdapterEvents();
             RpcClient rpc =
                     RpcClient.connect(rpcPort, Duration.ofSeconds(30), n -> events.record(RpcAdapterControl.decode(n)));
+            rpc.onUnanswered(process::dumpThreads);
             // An adapter that cannot bind its RPC port logs the error and runs on, so make sure the port
             // answers as this adapter rather than as something else that holds it.
             int answeringId = rpc.status().path("options").path("player_id").asInt();

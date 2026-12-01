@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -126,6 +128,45 @@ class ManagedProcess implements AutoCloseable {
 
     Path logFile() {
         return logFile;
+    }
+
+    /**
+     * Writes thread dumps of this process next to its log, through {@code jcmd} of the JDK the tests run on, and
+     * returns where. For a process that stopped answering, they show where it is stuck: {@code Thread.print} with its
+     * lock and deadlock report, and {@code Thread.dump_to_file}, which also lists virtual threads. Never throws; a
+     * dump that cannot be taken is reported in the returned text instead.
+     */
+    String dumpThreads() {
+        String stem =
+                name + "-threads-" + DateTimeFormatter.ofPattern("HHmmss-SSS").format(LocalTime.now());
+        Path platform = logFile.resolveSibling(stem + ".txt");
+        Path all = logFile.resolveSibling(stem + "-with-virtual.txt");
+        String pid = Long.toString(process.pid());
+        try {
+            jcmd(platform, pid, "Thread.print", "-l");
+            jcmd(platform.resolveSibling(stem + "-jcmd.txt"), pid, "Thread.dump_to_file", all.toString());
+            return "thread dumps of " + name + " in " + platform + " and " + all;
+        } catch (IOException | TimeoutException e) {
+            return "no thread dump of " + name + ": " + e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "no thread dump of " + name + ": interrupted";
+        }
+    }
+
+    private static void jcmd(Path output, String... arguments)
+            throws IOException, InterruptedException, TimeoutException {
+        List<String> command = new ArrayList<>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "jcmd").toString());
+        command.addAll(List.of(arguments));
+        Process jcmd = new ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .redirectOutput(output.toFile())
+                .start();
+        if (!jcmd.waitFor(30, TimeUnit.SECONDS)) {
+            jcmd.destroyForcibly();
+            throw new TimeoutException("jcmd " + String.join(" ", arguments) + " did not finish; see " + output);
+        }
     }
 
     boolean isAlive() {
