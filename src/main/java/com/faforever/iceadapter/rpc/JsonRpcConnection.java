@@ -1,8 +1,10 @@
 package com.faforever.iceadapter.rpc;
 
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -32,6 +34,7 @@ public final class JsonRpcConnection implements AutoCloseable {
         }
     }
 
+    private static final int PARSE_ERROR = -32700;
     private static final int METHOD_NOT_FOUND = -32601;
     private static final int INTERNAL_ERROR = -32603;
 
@@ -89,7 +92,10 @@ public final class JsonRpcConnection implements AutoCloseable {
     }
 
     private void readLoop() {
-        try (JsonParser parser = objectMapper.createParser(socket.getInputStream())) {
+        // The parser must not close the socket's stream, which closes the socket: a parse error is still to be
+        // answered on it. close() in the finally closes the socket.
+        try (JsonParser parser =
+                objectMapper.createParser(socket.getInputStream()).disable(JsonParser.Feature.AUTO_CLOSE_SOURCE)) {
             while (parser.nextToken() != null) {
                 JsonNode message = parser.readValueAsTree();
                 if (message.has("method")) {
@@ -99,6 +105,11 @@ public final class JsonRpcConnection implements AutoCloseable {
                 }
             }
             log.info("RPC client closed the connection");
+        } catch (JsonProcessingException e) {
+            // A streaming parser cannot find the next message after malformed input, so answer as JSON-RPC asks,
+            // with no id since none could be read, and end the connection like any other the client broke.
+            log.error("RPC client sent malformed JSON, closing the connection", e);
+            write(errorResponse(NullNode.instance, PARSE_ERROR, "Parse error: " + e.getOriginalMessage()));
         } catch (IOException e) {
             if (!closed) {
                 log.info("RPC connection lost ({})", e.getMessage());
@@ -132,14 +143,18 @@ public final class JsonRpcConnection implements AutoCloseable {
         }
     }
 
+    /** Answers a failed request; a failed notification has no id and gets no answer. */
     private void respondWithError(JsonNode id, int code, String errorMessage) {
-        if (id == null) {
-            return;
+        if (id != null) {
+            write(errorResponse(id, code, errorMessage));
         }
+    }
+
+    private ObjectNode errorResponse(JsonNode id, int code, String errorMessage) {
         ObjectNode response = objectMapper.createObjectNode().put("jsonrpc", "2.0");
         response.set("id", id);
         response.putObject("error").put("code", code).put("message", errorMessage);
-        write(response);
+        return response;
     }
 
     private void write(JsonNode message) {

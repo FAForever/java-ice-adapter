@@ -38,6 +38,10 @@ final class RpcClient implements AutoCloseable {
     private final AtomicLong ids = new AtomicLong();
     private final Map<Long, CompletableFuture<JsonNode>> pending = new ConcurrentHashMap<>();
     private final List<Notification> notifications = new ArrayList<>();
+
+    /** The first response that answers no pending call, such as a parse error, whose id is null. */
+    private final CompletableFuture<JsonNode> unmatchedResponses = new CompletableFuture<>();
+
     private final List<Consumer<Notification>> listeners = new CopyOnWriteArrayList<>();
 
     record Notification(String method, JsonNode params) {}
@@ -89,6 +93,19 @@ final class RpcClient implements AutoCloseable {
      * Sends a request without waiting for its response, for a call such as {@code quit} that the adapter may not
      * live to answer.
      */
+    /** Writes {@code text} as it is, e.g. malformed JSON. */
+    void sendRaw(String text) throws IOException {
+        synchronized (out) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        }
+    }
+
+    /** Waits for the first response that answers no pending call, such as a parse error. */
+    JsonNode awaitUnmatchedResponse(Duration timeout) throws Exception {
+        return unmatchedResponses.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
     void send(String method, Object... params) throws IOException {
         writeRequest(ids.incrementAndGet(), method, params);
     }
@@ -181,10 +198,13 @@ final class RpcClient implements AutoCloseable {
                     }
                     listeners.forEach(listener -> listener.accept(notification));
                 } else if (message.has("id")) {
-                    CompletableFuture<JsonNode> response =
-                            pending.get(message.get("id").asLong());
+                    CompletableFuture<JsonNode> response = message.get("id").isNull()
+                            ? null
+                            : pending.get(message.get("id").asLong());
                     if (response != null) {
                         response.complete(message);
+                    } else {
+                        unmatchedResponses.complete(message);
                     }
                 }
             }

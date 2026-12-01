@@ -65,6 +65,21 @@ class GpgNetHandshakeIT {
     }
 
     @Test
+    void malformedJsonIsAnsweredWithAParseErrorBeforeTheAdapterStops() throws Exception {
+        Player alice = lobby.player("alice").withoutGame().start();
+
+        alice.adapter().rpc.sendRaw("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":}\n");
+
+        JsonNode response = alice.adapter().rpc.awaitUnmatchedResponse(Lobby.TIMEOUT);
+        assertThat(response.path("id").isNull()).as("id of the parse error").isTrue();
+        assertThat(response.path("error").path("code").asInt()).isEqualTo(-32700);
+        // Nothing after malformed input can be read reliably, so the connection ends, and with it the adapter.
+        assertThat(alice.adapter().process.awaitExit(Lobby.TIMEOUT))
+                .as("adapter process exits after the parse error")
+                .isTrue();
+    }
+
+    @Test
     void quitStopsTheAdapter() throws Exception {
         Player alice = lobby.player("alice").start();
 
