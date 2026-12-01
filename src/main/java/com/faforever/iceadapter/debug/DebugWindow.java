@@ -89,6 +89,11 @@ public class DebugWindow extends Application implements Debugger {
         }
     }
 
+    /** Creates and shows the info window in this running user interface. */
+    public void openInfoWindow() {
+        runOnUIThread(() -> new InfoWindow().init());
+    }
+
     public void showWindow() {
         runOnUIThread(() -> {
             stage.show();
