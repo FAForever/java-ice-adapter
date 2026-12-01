@@ -96,18 +96,44 @@ tasks.register("downloadMockGame") {
     outputs.file(mockGameJar)
     doLast {
         def target = mockGameJar.get().asFile
+        def sha256 = { File file -> java.security.MessageDigest.getInstance("SHA-256").digest(file.bytes).encodeHex().toString() }
+        // CI restores the jar from its cache into a fresh checkout, where Gradle has no history to call this
+        // task up to date; the checksum says whether the file is already the right one.
+        if (target.isFile() && sha256(target) == mockGameSha256) {
+            logger.lifecycle("Using cached ${target.name}")
+            return
+        }
+
         def url = "https://github.com/FAForever/faf-test-harness/releases/download/${fafTestHarnessVersion}/mock-game-${fafTestHarnessVersion}-all.jar"
+        def partial = new File(target.parentFile, "${target.name}.part")
         target.parentFile.mkdirs()
-        // Bounded, so a stalled download fails the build instead of running into the CI job's timeout.
-        def connection = URI.create(url).toURL().openConnection()
-        connection.connectTimeout = 30_000
-        connection.readTimeout = 60_000
-        connection.inputStream.withStream { input -> target.withOutputStream { it << input } }
-        def actual = java.security.MessageDigest.getInstance("SHA-256").digest(target.bytes).encodeHex().toString()
+        // GitHub redirects to a signed release-assets URL that sometimes answers with a non-standard 618
+        // (jwt:expired). Every attempt starts again at github.com, so it gets a freshly signed URL.
+        def attempts = 3
+        for (int attempt = 1; ; attempt++) {
+            try {
+                // Bounded, so a stalled download fails the attempt instead of running into the CI job's timeout.
+                def connection = URI.create(url).toURL().openConnection()
+                connection.connectTimeout = 30_000
+                connection.readTimeout = 60_000
+                connection.inputStream.withStream { input -> partial.withOutputStream { it << input } }
+                break
+            } catch (IOException e) {
+                partial.delete()
+                if (attempt == attempts) {
+                    throw new GradleException("Could not download ${url} in ${attempts} attempts", e)
+                }
+                logger.warn("Download attempt ${attempt} of ${url} failed (${e.message}); retrying")
+                Thread.sleep(5_000L * attempt)
+            }
+        }
+
+        def actual = sha256(partial)
         if (actual != mockGameSha256) {
-            target.delete()
+            partial.delete()
             throw new GradleException("Checksum mismatch for ${url}: expected ${mockGameSha256}, got ${actual}")
         }
+        java.nio.file.Files.move(partial.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 }
 
