@@ -132,15 +132,19 @@ class TurnRelayIT {
     }
 
     /**
-     * coturn grants allocations for 90 s instead of the 600 s the adapter asks for, as the server is free to, so the
-     * session outlives its allocations twice over. The adapter has to refresh each one before it runs out, or coturn
-     * deletes it and stops relaying. Permissions and channel bindings keep their lifetimes, which RFC 5766 fixes at 5
-     * and 10 minutes.
+     * coturn grants refreshes for 90 s instead of the 600 s the adapter asks for, so the session outlives its
+     * allocations twice over. The adapter would have to refresh each one before it runs out, or coturn deletes it and
+     * stops relaying. Permissions and channel bindings keep their lifetimes, which RFC 5766 fixes at 5 and 10 minutes.
+     *
+     * <p>No compliant server does this: RFC 5766 section 6.2 and RFC 8656 never grant less than the 600 s default, and
+     * the adapter's refresh every 2 minutes is ahead of that. coturn honours the floor on Allocate but not on Refresh
+     * when {@code max-allocate-lifetime} is below 600, so there the adapter's own first refresh shortens the
+     * allocation. The test documents that case; it only matters for a server configured like this.
      */
     @Test
     @Timeout(value = 330, unit = TimeUnit.SECONDS)
-    @Disabled("PeerTurnRefreshModule refreshes every 2 minutes whatever lifetime the server granted, and ice4j does not"
-            + " refresh at all: a grant under 2 minutes expires, and coturn drops the allocation and the connection")
+    @Disabled("Needs a server that grants less than RFC 5766's 600 s minimum: PeerTurnRefreshModule refreshes every"
+            + " 2 minutes whatever was granted, and ice4j's own refresh timer never fires")
     void connectionOutlivesAShortTurnAllocationLifetime() throws Exception {
         CoturnServer coturn = lobby.coturn(CoturnServer.Config.DEFAULT.withLifetimes(
                 SHORT_ALLOCATION_LIFETIME, Duration.ofMinutes(5), Duration.ofMinutes(10)));
