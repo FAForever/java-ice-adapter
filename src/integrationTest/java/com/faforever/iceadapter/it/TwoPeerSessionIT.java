@@ -32,4 +32,25 @@ class TwoPeerSessionIT {
         alice.link(bob).assertConnectedVia("host");
         bob.link(alice).assertConnectedVia("host");
     }
+
+    /**
+     * The client tells bob's adapter to join before bob's game is up. The peers connect anyway, and the adapter
+     * holds the {@code JoinGame} back until the game reaches its lobby.
+     */
+    @Test
+    void joinerConnectsBeforeItsGameIsUpAndTheGameIsToldToJoinOnceItIs() throws Exception {
+        Player alice = lobby.player("alice").start();
+        Player bob = lobby.player("bob").withoutGame().start();
+
+        lobby.host(alice);
+        lobby.join(bob);
+
+        Mark beforeGame = lobby.mark();
+        bob.startGame();
+        bob.awaitFromGame(beforeGame, GpgNetMessage.GameState.LOBBY);
+
+        lobby.awaitTrafficBetween(alice, bob);
+        alice.link(bob).assertConnectedVia("host");
+        bob.link(alice).assertConnectedVia("host");
+    }
 }

@@ -1,5 +1,7 @@
 package com.faforever.iceadapter.it;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -65,6 +67,38 @@ class ReconnectIT {
         rejoinedBob.link(alice).assertConnectedVia("host");
     }
 
+    /**
+     * Carol crashes and is back before anyone noticed: alice, who offered to her, and bob, whom she offered to, both
+     * still have a peer for her that looks connected when the lobby connects them to her new adapter. The repeated
+     * {@code connectToPeer} has to replace those stale peers on either side.
+     */
+    @Test
+    void playerWhoCrashedAndRejoinedBeforeAnyoneNoticedIsConnectedToEveryone() throws Exception {
+        Player alice = lobby.player("alice").start();
+        Player bob = lobby.player("bob").start();
+        Player carol = lobby.player("carol").start();
+        lobby.host(alice);
+        lobby.join(bob);
+        lobby.join(carol);
+        lobby.awaitTrafficBetween(alice, carol);
+        lobby.awaitTrafficBetween(bob, carol);
+
+        lobby.crash(carol);
+        Player rejoinedCarol = lobby.restart(carol);
+        lobby.join(rejoinedCarol);
+
+        lobby.awaitTrafficResumes(alice, rejoinedCarol);
+        lobby.awaitTrafficResumes(bob, rejoinedCarol);
+        lobby.awaitTrafficResumes(alice, bob);
+        for (Player player : new Player[] {alice, bob, rejoinedCarol}) {
+            assertThat(player.relays()).as(player.login() + "'s relays").hasSize(2);
+        }
+        alice.link(rejoinedCarol).assertConnectedVia("host");
+        rejoinedCarol.link(alice).assertConnectedVia("host");
+        bob.link(rejoinedCarol).assertConnectedVia("host");
+        rejoinedCarol.link(bob).assertConnectedVia("host");
+    }
+
     @Test
     void gameCrashClosesThePeersAndARestartedGameIsAccepted() throws Exception {
         Player alice = lobby.player("alice").start();
@@ -82,7 +116,7 @@ class ReconnectIT {
         alice.link(bob).awaitGone();
 
         // The adapter keeps listening on its GPGNet port, so the client can start the game again.
-        MockGameProcess restarted = alice.restartGame();
+        MockGameProcess restarted = alice.startGame();
         alice.awaitGameConnection(beforeCrash, true);
         alice.awaitFromGame(beforeCrash, GpgNetMessage.GameState.LOBBY);
         restarted.awaitLobbySocketOn(alice.adapter().lobbyPort);

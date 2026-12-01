@@ -6,14 +6,15 @@
 #
 # The network uses a documentation range (203.0.113.0/24) on purpose: coturn hands out its own address as the
 # relayed candidate, and the adapter's GuardedTurnCandidateHarvester refuses to pair relays with private
-# (RFC 1918, link-local, CGNAT) addresses. Relay-to-relay traffic never leaves the container.
+# (RFC 1918, link-local, CGNAT) addresses. Relay-to-relay traffic never leaves the container. COTURN_SUBNET and
+# COTURN_IP move it into a private range to check exactly that refusal.
 services:
   coturn:
     image: coturn/coturn:4.6.2
     command:
       - -n
-      - --listening-ip=203.0.113.2
-      - --relay-ip=203.0.113.2
+      - --listening-ip=${COTURN_IP:-203.0.113.2}
+      - --relay-ip=${COTURN_IP:-203.0.113.2}
       - --log-file=stdout
       - --verbose
       - --no-cli
@@ -25,13 +26,17 @@ services:
       - --realm=faf.test
       - --min-port=49160
       - --max-port=49200
+      # coturn's defaults; tests shorten them to see the adapter refresh allocations, permissions and channels.
+      - --max-allocate-lifetime=${COTURN_MAX_ALLOCATE_LIFETIME:-3600}
+      - --permission-lifetime=${COTURN_PERMISSION_LIFETIME:-300}
+      - --channel-lifetime=${COTURN_CHANNEL_LIFETIME:-600}
     ports:
       - "127.0.0.1:${COTURN_PORT:-3478}:3478/udp"
     networks:
       turn:
-        ipv4_address: 203.0.113.2
+        ipv4_address: ${COTURN_IP:-203.0.113.2}
     healthcheck:
-      test: ["CMD", "turnutils_stunclient", "-p", "3478", "203.0.113.2"]
+      test: ["CMD", "turnutils_stunclient", "-p", "3478", "${COTURN_IP:-203.0.113.2}"]
       interval: 1s
       timeout: 3s
       retries: 30
@@ -40,4 +45,4 @@ networks:
   turn:
     ipam:
       config:
-        - subnet: 203.0.113.0/24
+        - subnet: ${COTURN_SUBNET:-203.0.113.0/24}

@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.faforever.iceadapter.it.GpgNetMessage.GameState;
 import com.faforever.iceadapter.it.GpgNetMessage.HostGame;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.net.ServerSocket;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -111,6 +113,37 @@ class GpgNetHandshakeIT {
         assertThat(alice.adapter().process.awaitExit(Lobby.TIMEOUT))
                 .as("adapter process exits after stopping")
                 .isTrue();
+    }
+
+    /**
+     * Something else already listens on the GPGNet port the client picked. The adapter cannot serve the game, so it
+     * has to give up rather than run on without it, and the client can start it again on another port.
+     *
+     * <p>It exits with 0 here, not the -1 it means to: without a system tray, {@code TrayIcon.close()} throws before
+     * {@code IceAdapter.close(-1)} schedules the exit, and the JVM ends once nothing keeps it alive.
+     */
+    @Test
+    void adapterStopsWhenItsGpgNetPortIsTaken() throws Exception {
+        int gpgNetPort = ManagedProcess.freeTcpPort();
+        try (ServerSocket taken = new ServerSocket(gpgNetPort)) {
+            ManagedProcess adapter = IceAdapterProcess.launch(
+                    1,
+                    "alice",
+                    lobby.gameId(),
+                    lobby.logDir().resolve("alice"),
+                    ManagedProcess.freeTcpPort(),
+                    gpgNetPort,
+                    ManagedProcess.freeUdpPort(),
+                    List.of());
+            try {
+                adapter.awaitLine("Couldn't start GPGNetServer", Lobby.TIMEOUT);
+                assertThat(adapter.awaitExit(Lobby.TIMEOUT))
+                        .as("adapter process exits without its GPGNet port")
+                        .isTrue();
+            } finally {
+                adapter.close();
+            }
+        }
     }
 
     @Test
