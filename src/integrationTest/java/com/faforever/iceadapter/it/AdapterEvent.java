@@ -1,7 +1,6 @@
 package com.faforever.iceadapter.it;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.util.List;
 
 /**
  * Something an adapter reported to its client, independent of how it travelled: today a JSON-RPC notification,
@@ -16,13 +15,7 @@ sealed interface AdapterEvent {
     record PeerConnected(int remoteId, boolean connected) implements AdapterEvent {}
 
     /** A GPGNet message the adapter forwarded from the game. */
-    record GpgNetMessage(String header, List<String> args) implements AdapterEvent {
-
-        /** The first argument, or {@code null} for a message without any. */
-        String firstArg() {
-            return args.isEmpty() ? null : args.getFirst();
-        }
-    }
+    record FromGame(GpgNetMessage message) implements AdapterEvent {}
 
     /** An ICE message the adapter wants delivered to {@code remoteId}'s adapter. */
     record IceMessage(int remoteId, String payload) implements AdapterEvent {

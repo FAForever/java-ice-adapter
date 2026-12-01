@@ -1,7 +1,6 @@
 package com.faforever.iceadapter.it;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.util.List;
 
 /**
  * What the FAF client tells an adapter, on behalf of the lobby server, independent of the transport: JSON-RPC
@@ -22,7 +21,7 @@ interface AdapterControl {
     void disconnectFromPeer(int remoteId) throws Exception;
 
     /** Pass a GPGNet message to the game as it is. */
-    void sendToGame(String header, List<?> args) throws Exception;
+    void sendToGame(GpgNetMessage message) throws Exception;
 
     /** The adapter's status document. */
     JsonNode status() throws Exception;

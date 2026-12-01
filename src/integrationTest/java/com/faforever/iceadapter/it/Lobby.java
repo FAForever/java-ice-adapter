@@ -168,7 +168,7 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
             remaining.adapter().control.disconnectFromPeer(leaver.id());
             remaining.link(leaver).awaitDown(mark);
             // FA's lobby answers every DisconnectFromPeer with Disconnected and the id; the adapter forwards it.
-            remaining.awaitGpgNet(mark, "Disconnected", Integer.toString(leaver.id()));
+            remaining.awaitFromGame(mark, new GpgNetMessage.Disconnected(leaver.id()));
             remaining.link(leaver).awaitGone();
         }
     }

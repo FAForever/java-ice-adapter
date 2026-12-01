@@ -34,9 +34,9 @@ final class RpcAdapterControl implements AdapterControl {
     }
 
     @Override
-    public void sendToGame(String header, List<?> args) throws Exception {
+    public void sendToGame(GpgNetMessage message) throws Exception {
         // As the client's IceAdapterApi sends it: the header, then the chunks as one list.
-        rpc.call("sendToGpgNet", header, args);
+        rpc.call("sendToGpgNet", message.header(), message.args());
     }
 
     @Override
@@ -59,7 +59,8 @@ final class RpcAdapterControl implements AdapterControl {
             case "onGpgNetMessageReceived" -> {
                 List<String> args = new ArrayList<>();
                 params.path(1).forEach(chunk -> args.add(chunk.asText()));
-                yield new AdapterEvent.GpgNetMessage(params.get(0).asText(), List.copyOf(args));
+                yield new AdapterEvent.FromGame(
+                        GpgNetMessage.decode(params.get(0).asText(), args));
             }
             // params: localPlayerId, remotePlayerId, msg
             case "onIceMsg" ->

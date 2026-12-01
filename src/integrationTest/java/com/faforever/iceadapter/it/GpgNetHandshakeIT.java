@@ -3,8 +3,9 @@ package com.faforever.iceadapter.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.faforever.iceadapter.it.GpgNetMessage.GameState;
+import com.faforever.iceadapter.it.GpgNetMessage.HostGame;
 import com.fasterxml.jackson.databind.JsonNode;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -22,11 +23,11 @@ class GpgNetHandshakeIT {
         Player alice = lobby.player("alice").start();
 
         alice.awaitGameConnection(Mark.START, true);
-        alice.awaitGpgNet(Mark.START, "GameState", "Idle");
-        alice.awaitGpgNet(Mark.START, "GameState", "Lobby");
+        alice.awaitFromGame(Mark.START, GameState.IDLE);
+        alice.awaitFromGame(Mark.START, GameState.LOBBY);
 
         // The game binds the UDP port the adapter announced in CreateLobby.
-        alice.game().process.awaitLine("lobby socket bound on port " + alice.adapter().lobbyPort, Lobby.TIMEOUT);
+        alice.game().awaitLobbySocketOn(alice.adapter().lobbyPort);
 
         JsonNode status = alice.status();
         assertThat(status.path("lobby_port").asInt()).isEqualTo(alice.adapter().lobbyPort);
@@ -39,9 +40,9 @@ class GpgNetHandshakeIT {
     void sendToGpgNetReachesTheGame() throws Exception {
         Player alice = lobby.player("alice").start();
 
-        alice.adapter().control.sendToGame("HostGame", List.of("monument_valley.v0001"));
+        alice.sendToGame(new HostGame("monument_valley.v0001"));
 
-        alice.game().process.awaitLine("Setting up game as host", Lobby.TIMEOUT);
+        alice.game().awaitHosting();
     }
 
     @Test

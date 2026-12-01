@@ -84,7 +84,7 @@ class ReconnectIT {
         // The adapter keeps listening on its GPGNet port, so the client can start the game again.
         MockGameProcess restarted = alice.restartGame();
         alice.awaitGameConnection(beforeCrash, true);
-        alice.awaitGpgNet(beforeCrash, "GameState", "Lobby");
-        restarted.process.awaitLine("lobby socket bound on port " + alice.adapter().lobbyPort, Lobby.TIMEOUT);
+        alice.awaitFromGame(beforeCrash, GpgNetMessage.GameState.LOBBY);
+        restarted.awaitLobbySocketOn(alice.adapter().lobbyPort);
     }
 }

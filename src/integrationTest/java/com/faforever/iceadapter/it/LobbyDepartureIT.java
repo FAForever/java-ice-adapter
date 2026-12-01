@@ -2,6 +2,7 @@ package com.faforever.iceadapter.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.faforever.iceadapter.it.GpgNetMessage.ClearSlot;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -32,7 +33,7 @@ class LobbyDepartureIT {
 
         Mark beforeDeparture = lobby.mark();
         lobby.leave(bob);
-        alice.awaitGpgNet(beforeDeparture, "ClearSlot", "2");
+        alice.awaitFromGame(beforeDeparture, new ClearSlot(2));
 
         // The host's lobby stays open, so the next player can take the free slot.
         assertThat(alice.game().process.isAlive())
@@ -65,7 +66,7 @@ class LobbyDepartureIT {
 
         Mark beforeDeparture = lobby.mark();
         lobby.leave(carol);
-        alice.awaitGpgNet(beforeDeparture, "ClearSlot", "3");
+        alice.awaitFromGame(beforeDeparture, new ClearSlot(3));
 
         lobby.awaitTrafficResumes(alice, bob);
         assertThat(alice.gapsFrom(bob)).as("gaps in traffic from bob").isZero();

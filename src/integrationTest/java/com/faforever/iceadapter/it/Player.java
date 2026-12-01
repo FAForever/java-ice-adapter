@@ -78,18 +78,19 @@ final class Player implements AutoCloseable {
         return game.gapsFrom(sender.id());
     }
 
-    /** Waits for the adapter to forward a GPGNet message from the game after {@code since}. */
-    void awaitGpgNet(Mark since, String header, String firstArgument) throws Exception {
-        awaitGpgNet(since.of(adapter), header, firstArgument);
+    /** Waits for the adapter to forward {@code expected} from the game after {@code since}. */
+    void awaitFromGame(Mark since, GpgNetMessage expected) throws Exception {
+        adapter.events.await(
+                since.of(adapter),
+                AdapterEvent.FromGame.class,
+                fromGame -> fromGame.message().equals(expected),
+                "GPGNet " + expected + " from the game",
+                Lobby.TIMEOUT);
     }
 
-    private void awaitGpgNet(int mark, String header, String firstArgument) throws Exception {
-        adapter.events.await(
-                mark,
-                AdapterEvent.GpgNetMessage.class,
-                m -> m.header().equals(header) && firstArgument.equals(m.firstArg()),
-                "GPGNet " + header + " " + firstArgument,
-                Lobby.TIMEOUT);
+    /** Passes {@code message} to this player's game, as the client does for the lobby server. */
+    void sendToGame(GpgNetMessage message) throws Exception {
+        adapter.control.sendToGame(message);
     }
 
     /** Waits for the adapter to report its game as connected or disconnected after {@code since}. */
@@ -210,7 +211,7 @@ final class Player implements AutoCloseable {
             lobby.started(player, List.copyOf(iceServers));
             if (withGame) {
                 player.game = MockGameProcess.start(adapter, logDir);
-                player.awaitGpgNet(Mark.START, "GameState", "Lobby");
+                player.awaitFromGame(Mark.START, GpgNetMessage.GameState.LOBBY);
             }
             return player;
         }
