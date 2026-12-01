@@ -1,8 +1,8 @@
 package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.ice.Peer;
+import com.faforever.iceadapter.rpc.JsonRpcConnection;
 import com.faforever.iceadapter.telemetry.CoturnServer;
-import com.nbarraille.jjsonrpc.JJsonPeer;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -25,7 +25,7 @@ public class DebugFacade implements Debugger {
     }
 
     @Override
-    public void rpcStarted(CompletableFuture<JJsonPeer> peerFuture) {
+    public void rpcStarted(CompletableFuture<JsonRpcConnection> peerFuture) {
         debuggers.forEach(d -> d.rpcStarted(peerFuture));
     }
 

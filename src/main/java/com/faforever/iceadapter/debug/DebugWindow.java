@@ -5,7 +5,7 @@ import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.Peer;
 import com.faforever.iceadapter.ice.PeerConnectivityCheckerModule;
-import com.nbarraille.jjsonrpc.JJsonPeer;
+import com.faforever.iceadapter.rpc.JsonRpcConnection;
 import java.io.IOException;
 import java.util.Comparator;
 import java.util.Optional;
@@ -128,13 +128,12 @@ public class DebugWindow extends Application implements Debugger {
     }
 
     @Override
-    public void rpcStarted(CompletableFuture<JJsonPeer> peerFuture) {
+    public void rpcStarted(CompletableFuture<JsonRpcConnection> peerFuture) {
         runOnUIThread(() -> {
             controller.rpcServerStatus.setText("RPCServer: started");
         });
         peerFuture.thenAccept(peer -> runOnUIThread(() -> {
-            controller.rpcClientStatus.setText(
-                    "RPCClient: %s".formatted(peer.getSocket().getInetAddress()));
+            controller.rpcClientStatus.setText("RPCClient: %s".formatted(peer.remoteAddress()));
         }));
     }
 

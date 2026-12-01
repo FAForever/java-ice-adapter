@@ -38,6 +38,10 @@ final class RpcClient implements AutoCloseable {
     private final AtomicLong ids = new AtomicLong();
     private final Map<Long, CompletableFuture<JsonNode>> pending = new ConcurrentHashMap<>();
     private final List<Notification> notifications = new ArrayList<>();
+
+    /** The first response that answers no pending call, such as a parse error, whose id is null. */
+    private final CompletableFuture<JsonNode> unmatchedResponses = new CompletableFuture<>();
+
     private final List<Consumer<Notification>> listeners = new CopyOnWriteArrayList<>();
 
     record Notification(String method, JsonNode params) {}
@@ -70,16 +74,7 @@ final class RpcClient implements AutoCloseable {
         long id = ids.incrementAndGet();
         CompletableFuture<JsonNode> response = new CompletableFuture<>();
         pending.put(id, response);
-
-        ObjectNode request = MAPPER.createObjectNode();
-        request.put("jsonrpc", "2.0");
-        request.put("id", id);
-        request.put("method", method);
-        request.set("params", MAPPER.valueToTree(params));
-        synchronized (out) {
-            out.write((MAPPER.writeValueAsString(request) + "\n").getBytes(StandardCharsets.UTF_8));
-            out.flush();
-        }
+        writeRequest(id, method, params);
 
         try {
             JsonNode reply = response.get(CALL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
@@ -91,6 +86,39 @@ final class RpcClient implements AutoCloseable {
             throw new TimeoutException(method + " got no response within " + CALL_TIMEOUT);
         } finally {
             pending.remove(id);
+        }
+    }
+
+    /**
+     * Sends a request without waiting for its response, for a call such as {@code quit} that the adapter may not
+     * live to answer.
+     */
+    /** Writes {@code text} as it is, e.g. malformed JSON. */
+    void sendRaw(String text) throws IOException {
+        synchronized (out) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        }
+    }
+
+    /** Waits for the first response that answers no pending call, such as a parse error. */
+    JsonNode awaitUnmatchedResponse(Duration timeout) throws Exception {
+        return unmatchedResponses.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    void send(String method, Object... params) throws IOException {
+        writeRequest(ids.incrementAndGet(), method, params);
+    }
+
+    private void writeRequest(long id, String method, Object[] params) throws IOException {
+        ObjectNode request = MAPPER.createObjectNode();
+        request.put("jsonrpc", "2.0");
+        request.put("id", id);
+        request.put("method", method);
+        request.set("params", MAPPER.valueToTree(params));
+        synchronized (out) {
+            out.write((MAPPER.writeValueAsString(request) + "\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
         }
     }
 
@@ -170,10 +198,13 @@ final class RpcClient implements AutoCloseable {
                     }
                     listeners.forEach(listener -> listener.accept(notification));
                 } else if (message.has("id")) {
-                    CompletableFuture<JsonNode> response =
-                            pending.get(message.get("id").asLong());
+                    CompletableFuture<JsonNode> response = message.get("id").isNull()
+                            ? null
+                            : pending.get(message.get("id").asLong());
                     if (response != null) {
                         response.complete(message);
+                    } else {
+                        unmatchedResponses.complete(message);
                     }
                 }
             }
