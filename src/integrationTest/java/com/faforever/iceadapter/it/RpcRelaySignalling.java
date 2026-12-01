@@ -16,11 +16,16 @@ import java.util.function.IntFunction;
 final class RpcRelaySignalling implements Signalling {
 
     private final IntFunction<Player> route;
+    private final SignallingFaults faults;
     private final Map<Player, Relay> relays = new ConcurrentHashMap<>();
 
-    /** {@code route} gives the player whose adapter currently runs for an id, or {@code null} for none. */
-    RpcRelaySignalling(IntFunction<Player> route) {
+    /**
+     * {@code route} gives the player whose adapter currently runs for an id, or {@code null} for none; {@code faults}
+     * says which messages to lose or hold back.
+     */
+    RpcRelaySignalling(IntFunction<Player> route, SignallingFaults faults) {
         this.route = route;
+        this.faults = faults;
     }
 
     @Override
@@ -77,6 +82,15 @@ final class RpcRelaySignalling implements Signalling {
          */
         void forward(AdapterEvent.IceMessage message) {
             executor.execute(() -> {
+                try {
+                    if (!faults.beforeDelivery(from.id(), message.remoteId())) {
+                        return;
+                    }
+                } catch (InterruptedException e) {
+                    // Detached while the message was held back.
+                    return;
+                }
+                // Looked up after a delay, so a message that arrives late reaches whoever runs for the id by then.
                 Player target = route.apply(message.remoteId());
                 if (target == null || !target.adapter().process.isAlive()) {
                     return;

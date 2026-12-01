@@ -47,7 +47,8 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
     /** For each pair of player ids, lower id first, the id of the one told to offer. */
     private final Map<List<Integer>, Integer> offerers = new ConcurrentHashMap<>();
 
-    private final Signalling signalling = new RpcRelaySignalling(routing::get);
+    private final SignallingFaults signallingFaults = new SignallingFaults();
+    private final Signalling signalling = new RpcRelaySignalling(routing::get, signallingFaults);
 
     Lobby(int gameId) {
         this.gameId = gameId;
@@ -102,8 +103,13 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
 
     /** A coturn server for this test, closed after every player. Skips the test where Docker cannot run it. */
     CoturnServer coturn() throws Exception {
+        return coturn(CoturnServer.Config.DEFAULT);
+    }
+
+    /** Like {@link #coturn()}, set up as {@code config} says. */
+    CoturnServer coturn(CoturnServer.Config config) throws Exception {
         CoturnServer.requireAvailable();
-        CoturnServer coturn = CoturnServer.start(logDir);
+        CoturnServer coturn = CoturnServer.start(logDir, config);
         resources.addFirst(coturn);
         return coturn;
     }
@@ -121,6 +127,11 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
      * first. Returns once every one of those links is up on both ends.
      */
     void join(Player joiner) throws Exception {
+        join(joiner, TIMEOUT);
+    }
+
+    /** Like {@link #join(Player)}, waiting up to {@code timeout} for each link, e.g. for an offer to be repeated. */
+    void join(Player joiner, Duration timeout) throws Exception {
         Player host = members.getFirst();
         List<Player> others = members.stream()
                 .filter(other -> other != host && other.id() != joiner.id())
@@ -134,9 +145,9 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
             connectToPeer(joiner, other, true);
         }
 
-        awaitUp(host, joiner, mark);
+        awaitUp(host, joiner, mark, timeout);
         for (Player other : others) {
-            awaitUp(other, joiner, mark);
+            awaitUp(other, joiner, mark, timeout);
         }
         members.add(joiner);
     }
@@ -219,6 +230,11 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
         return offerer == local.id();
     }
 
+    /** Lost and late signalling messages between this lobby's adapters. */
+    SignallingFaults signallingFaults() {
+        return signallingFaults;
+    }
+
     /** How this lobby's adapters reach each other. */
     Signalling signalling() {
         return signalling;
@@ -248,8 +264,12 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
     }
 
     private static void awaitUp(Player a, Player b, Mark mark) throws Exception {
-        a.link(b).awaitUp(mark);
-        b.link(a).awaitUp(mark);
+        awaitUp(a, b, mark, TIMEOUT);
+    }
+
+    private static void awaitUp(Player a, Player b, Mark mark, Duration timeout) throws Exception {
+        a.link(b).awaitUp(mark, timeout);
+        b.link(a).awaitUp(mark, timeout);
     }
 
     /** The server forgets {@code player}: no more ICE messages to it, and it is no longer in the game. */

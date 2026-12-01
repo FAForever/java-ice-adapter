@@ -55,38 +55,10 @@ final class IceAdapterProcess implements AutoCloseable {
     /** Like {@link #start(int, String, int, Path)}, with extra command line options such as {@code --force-turn-relay}. */
     static IceAdapterProcess start(int playerId, String login, int gameId, Path logDir, List<String> extraOptions)
             throws Exception {
-        Files.createDirectories(logDir);
-        Path logbackConfig = logDir.resolve("logback-headless.xml");
-        try (InputStream config = IceAdapterProcess.class.getResourceAsStream("/logback-headless.xml")) {
-            Files.copy(config, logbackConfig, StandardCopyOption.REPLACE_EXISTING);
-        }
-
         int rpcPort = ManagedProcess.freeTcpPort();
         int gpgNetPort = ManagedProcess.freeTcpPort();
         int lobbyPort = ManagedProcess.freeUdpPort();
-        // Nothing listens here, so telemetry fails fast and the run stays off the network.
-        int telemetryPort = ManagedProcess.freeTcpPort();
-
-        List<String> command = new ArrayList<>(List.of(
-                "-Djava.awt.headless=true",
-                "-Dlogback.configurationFile=" + logbackConfig.toUri(),
-                "-jar",
-                IntegrationTestSupport.iceAdapterJar().toString(),
-                "--id=" + playerId,
-                "--login=" + login,
-                "--game-id=" + gameId,
-                "--rpc-port=" + rpcPort,
-                "--gpgnet-port=" + gpgNetPort,
-                "--lobby-port=" + lobbyPort,
-                "--telemetry-server=ws://127.0.0.1:" + telemetryPort));
-        command.addAll(extraOptions);
-
-        ManagedProcess process = new ManagedProcess(
-                "ice-adapter-" + login,
-                command,
-                // One directory per adapter: two adapters of a session would otherwise share ice-adapter.log.
-                Map.of("LOG_DIR", logDir.resolve("ice-adapter-" + login).toString()),
-                logDir);
+        ManagedProcess process = launch(playerId, login, gameId, logDir, rpcPort, gpgNetPort, lobbyPort, extraOptions);
         try {
             AdapterEvents events = new AdapterEvents();
             RpcClient rpc =
@@ -105,6 +77,50 @@ final class IceAdapterProcess implements AutoCloseable {
             process.close();
             throw e;
         }
+    }
+
+    /**
+     * Only starts the adapter process on the given ports, without connecting to it as its client, e.g. to see how
+     * it handles a port it cannot have.
+     */
+    static ManagedProcess launch(
+            int playerId,
+            String login,
+            int gameId,
+            Path logDir,
+            int rpcPort,
+            int gpgNetPort,
+            int lobbyPort,
+            List<String> extraOptions)
+            throws IOException {
+        Files.createDirectories(logDir);
+        Path logbackConfig = logDir.resolve("logback-headless.xml");
+        try (InputStream config = IceAdapterProcess.class.getResourceAsStream("/logback-headless.xml")) {
+            Files.copy(config, logbackConfig, StandardCopyOption.REPLACE_EXISTING);
+        }
+        // Nothing listens here, so telemetry fails fast and the run stays off the network.
+        int telemetryPort = ManagedProcess.freeTcpPort();
+
+        List<String> command = new ArrayList<>(List.of(
+                "-Djava.awt.headless=true",
+                "-Dlogback.configurationFile=" + logbackConfig.toUri(),
+                "-jar",
+                IntegrationTestSupport.iceAdapterJar().toString(),
+                "--id=" + playerId,
+                "--login=" + login,
+                "--game-id=" + gameId,
+                "--rpc-port=" + rpcPort,
+                "--gpgnet-port=" + gpgNetPort,
+                "--lobby-port=" + lobbyPort,
+                "--telemetry-server=ws://127.0.0.1:" + telemetryPort));
+        command.addAll(extraOptions);
+
+        return new ManagedProcess(
+                "ice-adapter-" + login,
+                command,
+                // One directory per adapter: two adapters of a session would otherwise share ice-adapter.log.
+                Map.of("LOG_DIR", logDir.resolve("ice-adapter-" + login).toString()),
+                logDir);
     }
 
     /** Starts a mock game connected to this adapter's GPGNet port. */

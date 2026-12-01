@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeoutException;
 
 /**
  * One player's machine: an adapter, started the way the FAF client starts it, and usually a mock game attached
@@ -103,6 +104,21 @@ final class Player implements AutoCloseable {
                 Lobby.TIMEOUT);
     }
 
+    /** Asserts that the adapter reported no lost peer connection after {@code since}. */
+    void assertNoConnectionLostSince(Mark since) throws Exception {
+        try {
+            AdapterEvent.PeerConnected lost = adapter.events.await(
+                    since.of(adapter),
+                    AdapterEvent.PeerConnected.class,
+                    event -> !event.connected(),
+                    "lost connection",
+                    Duration.ZERO);
+            throw new AssertionError(login() + "'s adapter reported " + lost);
+        } catch (TimeoutException expected) {
+            // None, as it should be.
+        }
+    }
+
     /** Waits for the adapter to log a line matching {@code regex}. */
     void awaitLog(String regex) throws Exception {
         adapter.process.awaitLine(regex, Lobby.TIMEOUT);
@@ -113,9 +129,12 @@ final class Player implements AutoCloseable {
         game.process.kill();
     }
 
-    /** Starts a new game against the same adapter, as the client does when the player launches it again. */
-    MockGameProcess restartGame() throws Exception {
-        game = MockGameProcess.start(adapter, logDir.resolve("game-" + ++gameStarts));
+    /**
+     * Starts a game against this player's adapter, as the client does when the player launches it: for a player
+     * started {@link Builder#withoutGame()}, or again after the game crashed. It uses the player's game options.
+     */
+    MockGameProcess startGame() throws Exception {
+        game = MockGameProcess.start(adapter, logDir.resolve("game-" + ++gameStarts), options.launchAfter);
         return game;
     }
 
@@ -153,6 +172,7 @@ final class Player implements AutoCloseable {
         private final List<String> adapterOptions = new ArrayList<>();
         private final List<Map<String, Object>> iceServers = new ArrayList<>();
         private boolean withGame = true;
+        private Duration launchAfter;
 
         Builder(Lobby lobby, int id, String login) {
             this.lobby = lobby;
@@ -166,11 +186,24 @@ final class Player implements AutoCloseable {
             adapterOptions.addAll(other.adapterOptions);
             iceServers.addAll(other.iceServers);
             withGame = other.withGame;
+            launchAfter = other.launchAfter;
         }
 
         /** Hands {@code coturn} to the adapter as its ICE server, like the client does with FAF's. */
         Builder iceServer(CoturnServer coturn) throws Exception {
             iceServers.add(coturn.iceServer());
+            return this;
+        }
+
+        /** Hands the adapter {@code entry} as one of its ICE servers, as the client passes it to {@code setIceServers}. */
+        Builder iceServer(Map<String, Object> entry) {
+            iceServers.add(entry);
+            return this;
+        }
+
+        /** Only relayed candidates, through the ICE servers given: {@code --force-turn-relay}. */
+        Builder relayOnly() {
+            adapterOptions.add("--force-turn-relay");
             return this;
         }
 
@@ -193,6 +226,15 @@ final class Player implements AutoCloseable {
             return this;
         }
 
+        /**
+         * The game launches its match {@code delay} after it was told to host or join, plays it for 10 s (or twice
+         * the delay, if longer), reports the result and exits. Without this it stays in the lobby.
+         */
+        Builder launchAfter(Duration delay) {
+            launchAfter = delay;
+            return this;
+        }
+
         /** Only the adapter, no game connected to it. */
         Builder withoutGame() {
             withGame = false;
@@ -210,7 +252,7 @@ final class Player implements AutoCloseable {
             Player player = new Player(lobby, options, logDir, adapter);
             lobby.started(player, List.copyOf(iceServers));
             if (withGame) {
-                player.game = MockGameProcess.start(adapter, logDir);
+                player.game = MockGameProcess.start(adapter, logDir, launchAfter);
                 player.awaitFromGame(Mark.START, GpgNetMessage.GameState.LOBBY);
             }
             return player;

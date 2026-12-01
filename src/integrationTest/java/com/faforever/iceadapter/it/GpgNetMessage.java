@@ -31,6 +31,8 @@ sealed interface GpgNetMessage {
     record GameState(State state) implements GpgNetMessage {
         static final GameState IDLE = new GameState(State.IDLE);
         static final GameState LOBBY = new GameState(State.LOBBY);
+        static final GameState LAUNCHING = new GameState(State.LAUNCHING);
+        static final GameState ENDED = new GameState(State.ENDED);
 
         @Override
         public String header() {
@@ -82,6 +84,19 @@ sealed interface GpgNetMessage {
         }
     }
 
+    /** The game's match is over; it reported the results before this. */
+    record GameEnded() implements GpgNetMessage {
+        @Override
+        public String header() {
+            return "GameEnded";
+        }
+
+        @Override
+        public List<Object> args() {
+            return List.of();
+        }
+    }
+
     /** Any message without a type of its own, with its arguments as text. */
     record Raw(String header, List<Object> args) implements GpgNetMessage {}
 
@@ -98,6 +113,7 @@ sealed interface GpgNetMessage {
                             .orElseGet(() -> raw(header, args));
                 case "ClearSlot" -> new ClearSlot(Integer.parseInt(args.getFirst()));
                 case "Disconnected" -> new Disconnected(Integer.parseInt(args.getFirst()));
+                case "GameEnded" -> new GameEnded();
                 default -> raw(header, args);
             };
         } catch (RuntimeException e) {

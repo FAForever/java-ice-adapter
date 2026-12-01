@@ -24,6 +24,14 @@ final class MockGameProcess implements AutoCloseable {
     }
 
     static MockGameProcess start(IceAdapterProcess adapter, Path logDir) throws IOException {
+        return start(adapter, logDir, null);
+    }
+
+    /**
+     * Starts a game for {@code adapter} that launches its match {@code launchAfter} after it got its role, or never
+     * for {@code null}. Launched, it plays a 10 s match (longer if twice the delay is longer) and then exits.
+     */
+    static MockGameProcess start(IceAdapterProcess adapter, Path logDir, Duration launchAfter) throws IOException {
         String name = "mock-game-" + adapter.login;
         return new MockGameProcess(new ManagedProcess(
                 name,
@@ -35,12 +43,20 @@ final class MockGameProcess implements AutoCloseable {
                         "--player-id=" + adapter.playerId,
                         "--player-login=" + adapter.login,
                         "--game-uid=0",
-                        // No lobby server here to launch the match against; the game stays in the lobby,
-                        // where peer traffic already flows.
-                        "--launch-delay-seconds=-1",
+                        // No lobby server here to launch the match against, so by default the game stays in the
+                        // lobby, where peer traffic already flows.
+                        "--launch-delay-seconds=" + (launchAfter == null ? -1 : launchAfter.toSeconds()),
                         "--lobby-timeout-seconds=120"),
                 Map.of("LOG_FILE", logDir.resolve(name + ".jsonl").toString()),
                 logDir));
+    }
+
+    /** Waits for the game to exit on its own and returns its exit code; 0 means it played its match to the end. */
+    int awaitExit(Duration timeout) throws InterruptedException, TimeoutException {
+        if (!process.awaitExit(timeout)) {
+            throw new TimeoutException(process + " still running after " + timeout);
+        }
+        return process.exitValue();
     }
 
     /** The datagrams this game has received from {@code senderId} as of its latest progress line, or 0. */

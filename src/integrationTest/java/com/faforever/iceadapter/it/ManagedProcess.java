@@ -132,6 +132,16 @@ class ManagedProcess implements AutoCloseable {
         return process.isAlive();
     }
 
+    /** The exit code of a process that has exited. */
+    int exitValue() {
+        return process.exitValue();
+    }
+
+    @Override
+    public String toString() {
+        return name;
+    }
+
     /** Waits for the process to exit on its own; returns whether it did within {@code timeout}. */
     boolean awaitExit(Duration timeout) throws InterruptedException {
         return process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);

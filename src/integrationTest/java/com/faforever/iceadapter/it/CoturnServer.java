@@ -52,6 +52,41 @@ final class CoturnServer implements AutoCloseable {
      */
     private static final String CONTAINER_CLI = System.getenv().getOrDefault("ICE_IT_CONTAINER_CLI", "docker");
 
+    /**
+     * How coturn is set up: the network it runs in, whose address it hands out as the relayed candidate, and how
+     * long allocations, permissions and channel bindings last before the client has to refresh them.
+     */
+    record Config(
+            String subnet,
+            String ip,
+            Duration maxAllocateLifetime,
+            Duration permissionLifetime,
+            Duration channelLifetime) {
+
+        /** A public documentation range, and coturn's own lifetimes. */
+        static final Config DEFAULT = new Config(
+                "203.0.113.0/24", "203.0.113.2", Duration.ofHours(1), Duration.ofMinutes(5), Duration.ofMinutes(10));
+
+        /** Relayed candidates in a private range, which TURN servers on the internet refuse to relay to. */
+        Config inPrivateNetwork() {
+            return new Config(
+                    "10.250.113.0/24", "10.250.113.2", maxAllocateLifetime, permissionLifetime, channelLifetime);
+        }
+
+        Config withLifetimes(Duration allocation, Duration permission, Duration channel) {
+            return new Config(subnet, ip, allocation, permission, channel);
+        }
+
+        Map<String, String> environment() {
+            return Map.of(
+                    "COTURN_SUBNET", subnet,
+                    "COTURN_IP", ip,
+                    "COTURN_MAX_ALLOCATE_LIFETIME", Long.toString(maxAllocateLifetime.toSeconds()),
+                    "COTURN_PERMISSION_LIFETIME", Long.toString(permissionLifetime.toSeconds()),
+                    "COTURN_CHANNEL_LIFETIME", Long.toString(channelLifetime.toSeconds()));
+        }
+    }
+
     private final String project =
             "ice-adapter-it-" + UUID.randomUUID().toString().substring(0, 8);
     private final String host;
@@ -59,14 +94,16 @@ final class CoturnServer implements AutoCloseable {
     private final Path composeFile;
     private final Path logFile;
     private final boolean external;
+    private final Config config;
     private volatile boolean paused;
 
-    private CoturnServer(String host, int port, Path composeFile, Path logFile, boolean external) {
+    private CoturnServer(String host, int port, Path composeFile, Path logFile, boolean external, Config config) {
         this.host = host;
         this.port = port;
         this.composeFile = composeFile;
         this.logFile = logFile;
         this.external = external;
+        this.config = config;
     }
 
     /** Skips the calling test, or fails it when {@code ICE_IT_REQUIRE_TURN} is set, if no TURN server can be had. */
@@ -98,20 +135,30 @@ final class CoturnServer implements AutoCloseable {
      * cannot be reached over UDP from here.
      */
     static CoturnServer start(Path logDir) throws Exception {
+        return start(logDir, Config.DEFAULT);
+    }
+
+    /**
+     * Like {@link #start(Path)}, set up as {@code config} says. Skips the calling test against an external server
+     * for any but the default setup, which only the test's own container can have.
+     */
+    static CoturnServer start(Path logDir, Config config) throws Exception {
         Files.createDirectories(logDir);
         Path logFile = logDir.resolve("coturn.log");
 
         String externalServer = System.getenv(EXTERNAL_SERVER_ENV);
         if (externalServer != null) {
+            assumeTrue(config.equals(Config.DEFAULT), "cannot set up an external coturn (" + EXTERNAL_SERVER_ENV + ")");
             String[] hostAndPort = externalServer.split(":");
-            return new CoturnServer(hostAndPort[0], Integer.parseInt(hostAndPort[1]), null, logFile, true);
+            return new CoturnServer(hostAndPort[0], Integer.parseInt(hostAndPort[1]), null, logFile, true, config);
         }
 
         Path composeFile = logDir.resolve("coturn-compose.yml");
         try (InputStream compose = CoturnServer.class.getResourceAsStream("/coturn/compose.yml")) {
             Files.copy(compose, composeFile, StandardCopyOption.REPLACE_EXISTING);
         }
-        CoturnServer coturn = new CoturnServer("127.0.0.1", ManagedProcess.freeUdpPort(), composeFile, logFile, false);
+        CoturnServer coturn =
+                new CoturnServer("127.0.0.1", ManagedProcess.freeUdpPort(), composeFile, logFile, false, config);
         try {
             // Waits for the healthcheck. The first run may have to pull the image.
             Result up = coturn.compose(Duration.ofMinutes(4), "up", "--detach", "--wait", "--wait-timeout", "60");
@@ -279,7 +326,10 @@ final class CoturnServer implements AutoCloseable {
         List<String> command = new java.util.ArrayList<>(
                 List.of(CONTAINER_CLI, "compose", "--project-name", project, "--file", composeFile.toString()));
         command.addAll(List.of(arguments));
-        return run(Map.of("COTURN_PORT", Integer.toString(port), "TURN_SECRET", SECRET), timeout, command);
+        Map<String, String> environment = new java.util.HashMap<>(config.environment());
+        environment.put("COTURN_PORT", Integer.toString(port));
+        environment.put("TURN_SECRET", SECRET);
+        return run(environment, timeout, command);
     }
 
     private record Result(int exitCode, String output) {
