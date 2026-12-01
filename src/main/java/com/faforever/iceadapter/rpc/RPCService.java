@@ -28,7 +28,6 @@ import lombok.extern.slf4j.Slf4j;
 public class RPCService implements AutoCloseable {
 
     private static final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
-    private static volatile boolean skipRPCMessages = false;
 
     private final CompletableFuture<JsonRpcConnection> client = new CompletableFuture<>();
     private ServerSocket serverSocket;
@@ -72,7 +71,7 @@ public class RPCService implements AutoCloseable {
     private void onClientLost(GPGNetServer gpgNetServer, FafRpcCallbacks callbacks) {
         GameState gameState = gpgNetServer.getGameState().orElse(null);
         if (gameState == GameState.LAUNCHING) {
-            skipRPCMessages = true;
+            // The connection drops the notifications from here on.
             log.warn("Lost connection to the RPC client. GameState: LAUNCHING, NOT STOPPING!");
             if (InfoWindow.INSTANCE == null) {
                 Debug.ENABLE_INFO_WINDOW = true;
@@ -116,11 +115,8 @@ public class RPCService implements AutoCloseable {
         notifyClient("onConnected", Arrays.asList(localPlayerId, remotePlayerId, connected));
     }
 
-    /** Sends a notification to the client, waiting for it to connect first. */
+    /** Sends a notification to the client, waiting for it to connect first; dropped once it is gone. */
     private void notifyClient(String method, List<?> params) {
-        if (skipRPCMessages) {
-            return;
-        }
         try {
             client.get().notify(method, params);
         } catch (InterruptedException e) {

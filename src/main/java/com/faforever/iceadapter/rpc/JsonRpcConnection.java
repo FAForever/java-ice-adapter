@@ -40,7 +40,7 @@ public final class JsonRpcConnection implements AutoCloseable {
     private final ObjectMapper objectMapper;
     private final Handler handler;
     private final Runnable onClosed;
-    private volatile boolean closedLocally;
+    private volatile boolean closed;
 
     /**
      * @param onClosed runs once when the client closes the connection or it breaks, however it ends: a clean EOF as
@@ -63,8 +63,15 @@ public final class JsonRpcConnection implements AutoCloseable {
         return socket.getRemoteSocketAddress();
     }
 
-    /** Sends a notification. A connection that is gone is reported by the reader, so a failed write is only logged. */
+    /**
+     * Sends a notification, or drops it once the connection is closed: the adapter may run on without its client (a
+     * launched game), with nobody left to tell. A write that fails before the reader noticed is only logged.
+     */
     public void notify(String method, List<?> params) {
+        if (closed) {
+            log.debug("RPC connection closed, dropping {}", method);
+            return;
+        }
         ObjectNode notification =
                 objectMapper.createObjectNode().put("jsonrpc", "2.0").put("method", method);
         notification.set("params", objectMapper.valueToTree(params));
@@ -73,7 +80,7 @@ public final class JsonRpcConnection implements AutoCloseable {
 
     @Override
     public void close() {
-        closedLocally = true;
+        closed = true;
         try {
             socket.close();
         } catch (IOException e) {
@@ -93,11 +100,12 @@ public final class JsonRpcConnection implements AutoCloseable {
             }
             log.info("RPC client closed the connection");
         } catch (IOException e) {
-            if (!closedLocally) {
+            if (!closed) {
                 log.info("RPC connection lost ({})", e.getMessage());
             }
         } finally {
-            if (!closedLocally) {
+            // Not closed yet means the client ended it, not this side.
+            if (!closed) {
                 close();
                 onClosed.run();
             }
