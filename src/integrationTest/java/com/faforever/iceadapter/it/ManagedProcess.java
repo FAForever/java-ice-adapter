@@ -34,7 +34,13 @@ class ManagedProcess implements AutoCloseable {
     private static final int PORT_RANGE_END = 32000;
     private static final Set<Integer> HANDED_OUT = ConcurrentHashMap.newKeySet();
 
+    /** The name of the flight recording a process may be started with, see {@link #flightRecorded}. */
+    static final String FLIGHT_RECORDING = "it";
+
     private final String name;
+
+    // Whether the process was started with a flight recording named FLIGHT_RECORDING.
+    private final boolean flightRecorded;
     private final Process process;
     private final Path logFile;
 
@@ -45,6 +51,7 @@ class ManagedProcess implements AutoCloseable {
 
     ManagedProcess(String name, List<String> javaArgs, Map<String, String> env, Path logDir) throws IOException {
         this.name = name;
+        this.flightRecorded = javaArgs.stream().anyMatch(arg -> arg.startsWith("-XX:StartFlightRecording"));
         Files.createDirectories(logDir);
         this.logFile = logDir.resolve(name + ".log");
 
@@ -133,8 +140,9 @@ class ManagedProcess implements AutoCloseable {
     /**
      * Writes thread dumps of this process next to its log, through {@code jcmd} of the JDK the tests run on, and
      * returns where. For a process that stopped answering, they show where it is stuck: {@code Thread.print} with its
-     * lock and deadlock report, and {@code Thread.dump_to_file}, which also lists virtual threads. Never throws; a
-     * dump that cannot be taken is reported in the returned text instead.
+     * lock and deadlock report, and {@code Thread.dump_to_file}, which also lists virtual threads. A process started
+     * with a flight recording named {@value #FLIGHT_RECORDING} also gets that recording dumped, for how it got
+     * there. Never throws; a dump that cannot be taken is reported in the returned text instead.
      */
     String dumpThreads() {
         String stem =
@@ -144,8 +152,14 @@ class ManagedProcess implements AutoCloseable {
         String pid = Long.toString(process.pid());
         try {
             jcmd(platform, pid, "Thread.print", "-l");
-            jcmd(platform.resolveSibling(stem + "-jcmd.txt"), pid, "Thread.dump_to_file", all.toString());
-            return "thread dumps of " + name + " in " + platform + " and " + all;
+            Path jcmdOutput = platform.resolveSibling(stem + "-jcmd.txt");
+            jcmd(jcmdOutput, pid, "Thread.dump_to_file", all.toString());
+            if (!flightRecorded) {
+                return "thread dumps of " + name + " in " + platform + " and " + all;
+            }
+            Path recording = platform.resolveSibling(stem + ".jfr");
+            jcmd(jcmdOutput, pid, "JFR.dump", "name=" + FLIGHT_RECORDING, "filename=" + recording);
+            return "thread dumps of " + name + " in " + platform + " and " + all + ", flight recording in " + recording;
         } catch (IOException | TimeoutException e) {
             return "no thread dump of " + name + ": " + e;
         } catch (InterruptedException e) {
@@ -161,7 +175,7 @@ class ManagedProcess implements AutoCloseable {
         command.addAll(List.of(arguments));
         Process jcmd = new ProcessBuilder(command)
                 .redirectErrorStream(true)
-                .redirectOutput(output.toFile())
+                .redirectOutput(ProcessBuilder.Redirect.appendTo(output.toFile()))
                 .start();
         if (!jcmd.waitFor(30, TimeUnit.SECONDS)) {
             jcmd.destroyForcibly();

@@ -103,6 +103,14 @@ final class IceAdapterProcess implements AutoCloseable {
         int telemetryPort = ManagedProcess.freeTcpPort();
 
         List<String> command = new ArrayList<>(List.of(
+                // A flight recording of lock waits, parked threads and every exception thrown, caught or not. Its
+                // repository is next to the log, so even an adapter killed with SIGKILL leaves the recording up to
+                // its last second; a clean exit writes it out whole. Passed runs delete it (see
+                // IntegrationTestSupport).
+                "-XX:StartFlightRecording:name=" + ManagedProcess.FLIGHT_RECORDING
+                        + ",settings=profile,exceptions=all,dumponexit=true,filename="
+                        + logDir.resolve("ice-adapter-" + login + ".jfr"),
+                "-XX:FlightRecorderOptions:repository=" + logDir.resolve("jfr-" + login),
                 "-Djava.awt.headless=true",
                 "-Dlogback.configurationFile=" + logbackConfig.toUri(),
                 "-jar",
