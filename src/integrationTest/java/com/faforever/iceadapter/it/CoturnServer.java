@@ -46,6 +46,12 @@ final class CoturnServer implements AutoCloseable {
     /** Set in CI, where a missing Docker or an unreachable coturn must fail the build instead of skipping the test. */
     private static final String REQUIRE_ENV = "ICE_IT_REQUIRE_TURN";
 
+    /**
+     * The container CLI whose {@code compose} subcommand runs coturn: {@code docker} unless {@code ICE_IT_CONTAINER_CLI}
+     * names another, such as {@code podman} (which needs a compose provider like {@code docker-compose} installed).
+     */
+    private static final String CONTAINER_CLI = System.getenv().getOrDefault("ICE_IT_CONTAINER_CLI", "docker");
+
     private final String project =
             "ice-adapter-it-" + UUID.randomUUID().toString().substring(0, 8);
     private final String host;
@@ -53,6 +59,7 @@ final class CoturnServer implements AutoCloseable {
     private final Path composeFile;
     private final Path logFile;
     private final boolean external;
+    private volatile boolean paused;
 
     private CoturnServer(String host, int port, Path composeFile, Path logFile, boolean external) {
         this.host = host;
@@ -69,7 +76,7 @@ final class CoturnServer implements AutoCloseable {
 
     private static boolean composeAvailable() {
         try {
-            return run(null, Duration.ofSeconds(30), "docker", "compose", "version")
+            return run(null, Duration.ofSeconds(30), CONTAINER_CLI, "compose", "version")
                     .succeeded();
         } catch (Exception e) {
             return false;
@@ -117,7 +124,12 @@ final class CoturnServer implements AutoCloseable {
                             + " UDP from the host. Set " + EXTERNAL_SERVER_ENV + " and run inside the Docker network.");
             return coturn;
         } catch (Throwable e) {
-            coturn.close();
+            // The startup failure is the one to report; a failed cleanup only adds to it.
+            try {
+                coturn.close();
+            } catch (Exception cleanupFailure) {
+                e.addSuppressed(cleanupFailure);
+            }
             throw e;
         }
     }
@@ -173,17 +185,71 @@ final class CoturnServer implements AutoCloseable {
         }
     }
 
+    /**
+     * Freezes the coturn container, so the server stops answering and relaying without losing any state: a TURN
+     * outage the allocations survive. Skips the calling test against an external server, which it cannot pause.
+     */
+    void pause() throws Exception {
+        assumeTrue(!external, "cannot pause an external coturn (" + EXTERNAL_SERVER_ENV + ")");
+        containerCommand("pause");
+        paused = true;
+    }
+
+    /** Lets a {@link #pause() paused} coturn run on. */
+    void unpause() throws Exception {
+        containerCommand("unpause");
+        paused = false;
+    }
+
+    /**
+     * Runs {@code <cli> <command> <coturn container>}. Not {@code compose pause/unpause}: docker-compose as podman's
+     * compose provider pauses, but its unpause succeeds without unpausing.
+     */
+    private void containerCommand(String command) throws Exception {
+        Result ps = compose(Duration.ofSeconds(30), "ps", "--all", "--quiet", "coturn");
+        // Podman prints a banner about its compose provider first, ending in an ANSI reset on the id's line.
+        java.util.regex.Matcher id = java.util.regex.Pattern.compile("(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
+                .matcher(ps.output());
+        if (!ps.succeeded() || !id.find()) {
+            throw new IllegalStateException("no coturn container id from compose ps:\n" + ps.output());
+        }
+        String container = id.group();
+        Result result = run(null, Duration.ofSeconds(30), CONTAINER_CLI, command, container);
+        if (!result.succeeded()) {
+            throw new IllegalStateException(CONTAINER_CLI + " " + command + " failed:\n" + result.output());
+        }
+    }
+
     @Override
     public void close() throws Exception {
         if (external) {
             return;
+        }
+        Exception unpauseFailure = null;
+        if (paused) {
+            // compose down cannot remove a paused container, which would leave its network and subnet taken.
+            try {
+                containerCommand("unpause");
+            } catch (Exception e) {
+                // Try the down anyway, and report this if that fails too.
+                unpauseFailure = e;
+            }
         }
         try {
             Files.writeString(logFile, logs());
         } catch (Exception ignored) {
             // The stack may never have started.
         }
-        compose(Duration.ofSeconds(60), "down", "--volumes", "--remove-orphans");
+        // A container left behind keeps the fixed subnet, so the next TURN test could not start its own.
+        Result down = compose(Duration.ofSeconds(60), "down", "--volumes", "--remove-orphans");
+        if (!down.succeeded()) {
+            IllegalStateException failure =
+                    new IllegalStateException(CONTAINER_CLI + " compose down failed:\n" + down.output());
+            if (unpauseFailure != null) {
+                failure.addSuppressed(unpauseFailure);
+            }
+            throw failure;
+        }
     }
 
     /** Sends a STUN binding request to the server and reports whether it is answered. */
@@ -211,7 +277,7 @@ final class CoturnServer implements AutoCloseable {
 
     private Result compose(Duration timeout, String... arguments) throws IOException, InterruptedException {
         List<String> command = new java.util.ArrayList<>(
-                List.of("docker", "compose", "--project-name", project, "--file", composeFile.toString()));
+                List.of(CONTAINER_CLI, "compose", "--project-name", project, "--file", composeFile.toString()));
         command.addAll(List.of(arguments));
         return run(Map.of("COTURN_PORT", Integer.toString(port), "TURN_SECRET", SECRET), timeout, command);
     }
