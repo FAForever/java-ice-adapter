@@ -41,6 +41,32 @@ public class Debug {
             return;
         }
 
+        launchWindows();
+    }
+
+    /**
+     * Shows the info window, launching the user interface for it if it is not running yet. The launch happens in the
+     * background, so the window appears some time after this returns.
+     */
+    public static void showInfoWindow() {
+        if (!isJavaFxSupported()) {
+            return;
+        }
+        if (InfoWindow.INSTANCE != null) {
+            InfoWindow.INSTANCE.show();
+            return;
+        }
+        ENABLE_INFO_WINDOW = true;
+        DebugWindow debugWindow = DebugWindow.INSTANCE.getNow(null);
+        if (debugWindow != null) {
+            // The user interface already runs for the debug window, and can only be launched once.
+            debugWindow.openInfoWindow();
+        } else {
+            launchWindows();
+        }
+    }
+
+    private static void launchWindows() {
         if (isJavaFxSupported()) {
             CompletableFuture.runAsync(
                     () -> {
