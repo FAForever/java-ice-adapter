@@ -94,6 +94,8 @@ final class IceAdapterProcess implements AutoCloseable {
             int lobbyPort,
             List<String> extraOptions)
             throws IOException {
+        // The adapter runs in logDir, so a relative path in its arguments would resolve against logDir again.
+        logDir = logDir.toAbsolutePath();
         Files.createDirectories(logDir);
         Path logbackConfig = logDir.resolve("logback-headless.xml");
         try (InputStream config = IceAdapterProcess.class.getResourceAsStream("/logback-headless.xml")) {

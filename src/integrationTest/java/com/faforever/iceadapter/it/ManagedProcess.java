@@ -158,8 +158,14 @@ class ManagedProcess implements AutoCloseable {
             if (!flightRecorded) {
                 return dumps;
             }
-            return dumps + ", flight recording: " + dump(recording, jcmdOutput, pid,
-                    "JFR.dump", "name=" + FLIGHT_RECORDING, "filename=" + jcmdPath(recording));
+            return dumps + ", flight recording: "
+                    + dump(
+                            recording,
+                            jcmdOutput,
+                            pid,
+                            "JFR.dump",
+                            "name=" + FLIGHT_RECORDING,
+                            "filename=" + jcmdPath(recording));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "no thread dump of " + name + ": interrupted";

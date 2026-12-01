@@ -38,7 +38,8 @@ final class IntegrationTestSupport {
      */
     static Path newRunLogDir(Class<?> testClass, String testMethod) throws IOException {
         String base = System.getProperty("integrationTest.logDir", "build/integration-test-logs");
-        Path testDir = Path.of(base, testClass.getSimpleName(), testMethod);
+        // Absolute, because the processes run in this directory and get paths in it as arguments.
+        Path testDir = Path.of(base, testClass.getSimpleName(), testMethod).toAbsolutePath();
         Files.createDirectories(testDir);
         String name = RUN_NAME.format(LocalDateTime.now());
         Path runDir = testDir.resolve(name);
