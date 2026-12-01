@@ -35,6 +35,11 @@ final class FailureDigest {
             "Lost connection",
             "Closing peer",
             "Initiating ICE",
+            // ice4j: which pair each side nominated and selected, which senders it accepts, and data it dropped
+            "Nominat",
+            "Selected pair",
+            "Adding allowed address",
+            "Discarded \\d+ packets",
             // Mock game
             "first datagram",
             "New peer",
