@@ -28,6 +28,7 @@ import org.ice4j.ice.*;
 import org.ice4j.ice.harvest.StunCandidateHarvester;
 import org.ice4j.security.LongTermCredential;
 import org.ice4j.socket.DelegatingDatagramSocket;
+import org.ice4j.socket.IceSocketWrapper;
 
 @Getter
 @Slf4j
@@ -72,6 +73,13 @@ public class PeerIceModule {
 
     private volatile IceState iceState = NEW;
     private volatile boolean connected = false;
+
+    // Where game data and echoes go once connected: the selected pair's own socket and remote address. Not the
+    // component socket's active socket, which ice4j takes from the first pair nominated: when the controlling side
+    // nominates two pairs and the other selects the second, the first may be one the remote never validated, and
+    // the remote then discards everything sent on it.
+    private volatile IceSocketWrapper dataSocket;
+    private volatile TransportAddress dataTarget;
     private volatile Thread listenerThread;
 
     private PeerTurnRefreshModule turnRefreshModule;
@@ -394,6 +402,8 @@ public class PeerIceModule {
                 component.getSelectedPair().getLocalCandidate().getType().toString(),
                 component.getSelectedPair().getRemoteCandidate().getType().toString());
 
+        selectDataPath(component.getSelectedPair());
+
         // We are connected
         connected = true;
         peer.getTraffic().iceConnected();
@@ -484,6 +494,42 @@ public class PeerIceModule {
     }
 
     /**
+     * Sends from here on over {@code selected}: its local candidate's socket, to its remote candidate's address. These
+     * are the socket and address ice4j's component socket would use if it had picked this pair. Falls back to the
+     * component socket for a local candidate whose socket is not exposed.
+     */
+    private void selectDataPath(CandidatePair selected) {
+        LocalCandidate local = selected.getLocalCandidate();
+        LocalCandidate base = local.getBase() != null ? local.getBase() : local;
+        IceSocketWrapper socket = switch (base) {
+            case HostCandidate host -> host.getCandidateIceSocketWrapper();
+            case RelayedCandidate relayed -> relayed.getCandidateIceSocketWrapper();
+            default -> null;
+        };
+        TransportAddress target = selected.getRemoteCandidate().getTransportAddress();
+        if (socket == null) {
+            log.warn(
+                    "{} No socket for local candidate {}, sending through the component socket",
+                    getLogPrefix(),
+                    base.getType());
+            return;
+        }
+
+        // ice4j's own choice, logged so that a mismatch shows how often it would have sent on the wrong pair.
+        Object componentLocal = component.getComponentSocket().getLocalSocketAddress();
+        if (componentLocal != null && !componentLocal.equals(socket.getLocalSocketAddress())) {
+            log.warn(
+                    "{} ice4j's component socket would have sent from {}, not from the selected pair's {}",
+                    getLogPrefix(),
+                    componentLocal,
+                    socket.getLocalSocketAddress());
+        }
+        log.info("{} Sending game data from {} to {}", getLogPrefix(), socket.getLocalSocketAddress(), target);
+        dataSocket = socket;
+        dataTarget = target;
+    }
+
+    /**
      * Send date via ice to the other peer
      *
      * @param data
@@ -493,7 +539,13 @@ public class PeerIceModule {
     void sendViaIce(byte[] data, int offset, int length) {
         if (connected && component != null) {
             try {
-                component.getComponentSocket().send(new DatagramPacket(data, offset, length));
+                IceSocketWrapper socket = dataSocket;
+                TransportAddress target = dataTarget;
+                if (socket != null && target != null) {
+                    socket.send(new DatagramPacket(data, offset, length, target));
+                } else {
+                    component.getComponentSocket().send(new DatagramPacket(data, offset, length));
+                }
             } catch (IOException e) {
                 log.warn("{} Failed to send data via ICE", getLogPrefix(), e);
                 onConnectionLost();
@@ -589,6 +641,8 @@ public class PeerIceModule {
             connected = false;
             rpcService.onConnected(IceAdapter.getId(), peer.getRemoteId(), false);
         }
+        dataSocket = null;
+        dataTarget = null;
 
         if (iceState != DISCONNECTED) {
             setState(DISCONNECTED);
