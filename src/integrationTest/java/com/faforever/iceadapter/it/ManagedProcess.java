@@ -142,33 +142,51 @@ class ManagedProcess implements AutoCloseable {
      * returns where. For a process that stopped answering, they show where it is stuck: {@code Thread.print} with its
      * lock and deadlock report, and {@code Thread.dump_to_file}, which also lists virtual threads. A process started
      * with a flight recording named {@value #FLIGHT_RECORDING} also gets that recording dumped, for how it got
-     * there. Never throws; a dump that cannot be taken is reported in the returned text instead.
+     * there. Never throws; the returned text names each file written, or why it was not.
      */
     String dumpThreads() {
         String stem =
                 name + "-threads-" + DateTimeFormatter.ofPattern("HHmmss-SSS").format(LocalTime.now());
         Path platform = logFile.resolveSibling(stem + ".txt");
         Path all = logFile.resolveSibling(stem + "-with-virtual.txt");
+        Path recording = logFile.resolveSibling(stem + ".jfr");
+        Path jcmdOutput = logFile.resolveSibling(stem + "-jcmd.txt");
         String pid = Long.toString(process.pid());
         try {
-            jcmd(platform, pid, "Thread.print", "-l");
-            Path jcmdOutput = platform.resolveSibling(stem + "-jcmd.txt");
-            jcmd(jcmdOutput, pid, "Thread.dump_to_file", jcmdPath(all));
+            String dumps = "thread dumps of " + name + ": " + dump(platform, platform, pid, "Thread.print", "-l")
+                    + ", with virtual threads: " + dump(all, jcmdOutput, pid, "Thread.dump_to_file", jcmdPath(all));
             if (!flightRecorded) {
-                return "thread dumps of " + name + " in " + platform + " and " + all;
+                return dumps;
             }
-            Path recording = platform.resolveSibling(stem + ".jfr");
-            jcmd(jcmdOutput, pid, "JFR.dump", "name=" + FLIGHT_RECORDING, "filename=" + jcmdPath(recording));
-            return "thread dumps of " + name + " in " + platform + " and " + all + ", flight recording in " + recording;
-        } catch (IOException | TimeoutException e) {
-            return "no thread dump of " + name + ": " + e;
+            return dumps + ", flight recording: " + dump(recording, jcmdOutput, pid,
+                    "JFR.dump", "name=" + FLIGHT_RECORDING, "filename=" + jcmdPath(recording));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "no thread dump of " + name + ": interrupted";
         }
     }
 
-    private static void jcmd(Path output, String... arguments)
+    /**
+     * Runs jcmd with its output appended to {@code output} and returns {@code result} if jcmd wrote it, or else why
+     * not. Both are checked: jcmd exits non-zero on a rejected argument, but zero when {@code JFR.dump} finds no
+     * recording.
+     */
+    private static String dump(Path result, Path output, String... arguments) throws InterruptedException {
+        try {
+            int exit = jcmd(output, arguments);
+            if (exit != 0) {
+                return "failed, jcmd exited with " + exit + "; see " + output;
+            }
+            if (!Files.isRegularFile(result) || Files.size(result) == 0) {
+                return "not written; see " + output;
+            }
+            return result.toString();
+        } catch (IOException | TimeoutException e) {
+            return "failed: " + e;
+        }
+    }
+
+    private static int jcmd(Path output, String... arguments)
             throws IOException, InterruptedException, TimeoutException {
         List<String> command = new ArrayList<>();
         command.add(Path.of(System.getProperty("java.home"), "bin", "jcmd").toString());
@@ -181,6 +199,7 @@ class ManagedProcess implements AutoCloseable {
             if (!jcmd.waitFor(30, TimeUnit.SECONDS)) {
                 throw new TimeoutException("jcmd " + String.join(" ", arguments) + " did not finish; see " + output);
             }
+            return jcmd.exitValue();
         } finally {
             // Also when JUnit interrupts the wait: jcmd must not outlive the test.
             if (jcmd.isAlive()) {
