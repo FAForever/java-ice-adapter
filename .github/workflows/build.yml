@@ -41,6 +41,13 @@ jobs:
           java-version: 25
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
+      - name: Cache the mock-game jar
+        # A release download from GitHub occasionally fails (HTTP 618); the jar is pinned and checksummed, so
+        # downloadMockGame reuses a restored copy instead of fetching it on every run.
+        uses: actions/cache@v6
+        with:
+          path: build/test-harness
+          key: mock-game-${{ hashFiles('gradle.properties') }}
       - name: Run integration tests
         run: ./gradlew --stacktrace -PjavafxClasspath=compileOnly integrationTest
       - name: Upload process logs and test reports
@@ -74,6 +81,13 @@ jobs:
           java-version: 25
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
+      - name: Cache the mock-game jar
+        # A release download from GitHub occasionally fails (HTTP 618); the jar is pinned and checksummed, so
+        # downloadMockGame reuses a restored copy instead of fetching it on every run.
+        uses: actions/cache@v6
+        with:
+          path: build/test-harness
+          key: mock-game-${{ hashFiles('gradle.properties') }}
       - name: Pull coturn image
         run: docker pull coturn/coturn:4.6.2
       - name: Run TURN integration tests
