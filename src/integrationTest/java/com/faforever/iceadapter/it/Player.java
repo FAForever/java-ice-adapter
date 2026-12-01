@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeoutException;
 
 /**
  * One player's machine: an adapter, started the way the FAF client starts it, and usually a mock game attached
@@ -101,6 +102,21 @@ final class Player implements AutoCloseable {
                 c -> c.connected() == connected,
                 "game " + (connected ? "connected" : "disconnected"),
                 Lobby.TIMEOUT);
+    }
+
+    /** Asserts that the adapter reported no lost peer connection after {@code since}. */
+    void assertNoConnectionLostSince(Mark since) throws Exception {
+        try {
+            AdapterEvent.PeerConnected lost = adapter.events.await(
+                    since.of(adapter),
+                    AdapterEvent.PeerConnected.class,
+                    event -> !event.connected(),
+                    "lost connection",
+                    Duration.ZERO);
+            throw new AssertionError(login() + "'s adapter reported " + lost);
+        } catch (TimeoutException expected) {
+            // None, as it should be.
+        }
     }
 
     /** Waits for the adapter to log a line matching {@code regex}. */

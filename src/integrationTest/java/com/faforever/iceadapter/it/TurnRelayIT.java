@@ -161,8 +161,8 @@ class TurnRelayIT {
             lobby.awaitTrafficResumes(alice, bob);
         }
 
-        assertNoLinkLostSince(alice, connected);
-        assertNoLinkLostSince(bob, connected);
+        alice.assertNoConnectionLostSince(connected);
+        bob.assertNoConnectionLostSince(connected);
         assertThat(alice.gapsFrom(bob)).as("gaps in traffic from bob").isZero();
         assertThat(bob.gapsFrom(alice)).as("gaps in traffic from alice").isZero();
         alice.link(bob).assertConnectedVia("relay");
@@ -240,21 +240,11 @@ class TurnRelayIT {
                                     NOT_CONNECTING))
                     .as(player.login() + " connected through a private relay")
                     .isInstanceOf(TimeoutException.class);
+            // Not connecting must come from the pairing, not from candidates that never arrived.
+            assertThat(lobby.signalling().failuresFrom(player))
+                    .as("ICE relay failures from " + player.login())
+                    .isEmpty();
         }
-    }
-
-    /** {@code player}'s adapter reported no lost connection after {@code since}. */
-    private static void assertNoLinkLostSince(Player player, Mark since) throws Exception {
-        assertThatThrownBy(() -> player.adapter()
-                        .events
-                        .await(
-                                since.of(player.adapter()),
-                                AdapterEvent.PeerConnected.class,
-                                event -> !event.connected(),
-                                "lost connection",
-                                Duration.ZERO))
-                .as(player.login() + " lost a connection")
-                .isInstanceOf(TimeoutException.class);
     }
 
     /** Every agent was freed by now, so each TURN allocation must have been deleted instead of left to expire. */

@@ -22,6 +22,11 @@ class ReconnectIT {
     // The offerer's echo checker gives up on a peer after 10 s without an answer.
     private static final Duration LOSS_DETECTION = Duration.ofSeconds(30);
 
+    private static final Duration ECHO_INTERVAL = Duration.ofSeconds(1);
+
+    // Longer than a crashed player takes to restart and rejoin.
+    private static final Duration UNNOTICED = Duration.ofSeconds(60);
+
     @RegisterExtension
     final Lobby lobby = new Lobby(4712);
 
@@ -74,17 +79,22 @@ class ReconnectIT {
      */
     @Test
     void playerWhoCrashedAndRejoinedBeforeAnyoneNoticedIsConnectedToEveryone() throws Exception {
-        Player alice = lobby.player("alice").start();
-        Player bob = lobby.player("bob").start();
-        Player carol = lobby.player("carol").start();
+        // Nobody notices the silence before the rejoin: the stale peers must be replaced by the new connectToPeer,
+        // not by the echo timeout's own reconnect.
+        Player alice = lobby.player("alice").echo(ECHO_INTERVAL, UNNOTICED).start();
+        Player bob = lobby.player("bob").echo(ECHO_INTERVAL, UNNOTICED).start();
+        Player carol = lobby.player("carol").echo(ECHO_INTERVAL, UNNOTICED).start();
         lobby.host(alice);
         lobby.join(bob);
         lobby.join(carol);
         lobby.awaitTrafficBetween(alice, carol);
         lobby.awaitTrafficBetween(bob, carol);
 
+        Mark beforeCrash = lobby.mark();
         lobby.crash(carol);
         Player rejoinedCarol = lobby.restart(carol);
+        alice.assertNoConnectionLostSince(beforeCrash);
+        bob.assertNoConnectionLostSince(beforeCrash);
         lobby.join(rejoinedCarol);
 
         lobby.awaitTrafficResumes(alice, rejoinedCarol);
