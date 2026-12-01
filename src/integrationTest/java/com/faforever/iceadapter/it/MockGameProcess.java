@@ -90,6 +90,16 @@ final class MockGameProcess implements AutoCloseable {
         return awaitTrafficFrom(senderId, trafficFrom(senderId) + datagrams, timeout);
     }
 
+    /** Waits until this game has bound its lobby UDP socket on {@code port}, the one the adapter announced. */
+    void awaitLobbySocketOn(int port) throws IOException, InterruptedException, TimeoutException {
+        process.awaitLine("lobby socket bound on port " + port, Lobby.TIMEOUT);
+    }
+
+    /** Waits until this game has started hosting, as told by a {@code HostGame}. */
+    void awaitHosting() throws IOException, InterruptedException, TimeoutException {
+        process.awaitLine("Setting up game as host", Lobby.TIMEOUT);
+    }
+
     private static String progressLine(int senderId) {
         return "peer traffic from player " + senderId + ": (\\d+) datagrams, highest sequence \\d+, gaps (\\d+)";
     }
