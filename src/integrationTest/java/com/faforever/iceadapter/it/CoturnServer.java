@@ -124,7 +124,12 @@ final class CoturnServer implements AutoCloseable {
                             + " UDP from the host. Set " + EXTERNAL_SERVER_ENV + " and run inside the Docker network.");
             return coturn;
         } catch (Throwable e) {
-            coturn.close();
+            // The startup failure is the one to report; a failed cleanup only adds to it.
+            try {
+                coturn.close();
+            } catch (Exception cleanupFailure) {
+                e.addSuppressed(cleanupFailure);
+            }
             throw e;
         }
     }
@@ -220,12 +225,14 @@ final class CoturnServer implements AutoCloseable {
         if (external) {
             return;
         }
+        Exception unpauseFailure = null;
         if (paused) {
             // compose down cannot remove a paused container, which would leave its network and subnet taken.
             try {
                 containerCommand("unpause");
             } catch (Exception e) {
-                // Try the down anyway.
+                // Try the down anyway, and report this if that fails too.
+                unpauseFailure = e;
             }
         }
         try {
@@ -233,7 +240,16 @@ final class CoturnServer implements AutoCloseable {
         } catch (Exception ignored) {
             // The stack may never have started.
         }
-        compose(Duration.ofSeconds(60), "down", "--volumes", "--remove-orphans");
+        // A container left behind keeps the fixed subnet, so the next TURN test could not start its own.
+        Result down = compose(Duration.ofSeconds(60), "down", "--volumes", "--remove-orphans");
+        if (!down.succeeded()) {
+            IllegalStateException failure =
+                    new IllegalStateException(CONTAINER_CLI + " compose down failed:\n" + down.output());
+            if (unpauseFailure != null) {
+                failure.addSuppressed(unpauseFailure);
+            }
+            throw failure;
+        }
     }
 
     /** Sends a STUN binding request to the server and reports whether it is answered. */
