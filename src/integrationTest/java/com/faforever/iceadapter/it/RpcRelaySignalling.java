@@ -41,6 +41,8 @@ final class RpcRelaySignalling implements Signalling {
     public void detach(Player player) {
         Relay relay = relays.get(player);
         if (relay != null) {
+            // Set first: shutdownNow() interrupts a delivery in flight, and that is no failure.
+            relay.detaching = true;
             relay.executor.shutdownNow();
         }
     }
@@ -61,6 +63,7 @@ final class RpcRelaySignalling implements Signalling {
         private final Player from;
         private final ExecutorService executor;
         private final List<Exception> failures = new CopyOnWriteArrayList<>();
+        private volatile boolean detaching;
 
         Relay(Player from) {
             this.from = from;
@@ -81,11 +84,12 @@ final class RpcRelaySignalling implements Signalling {
                 try {
                     target.adapter().rpc.call("iceMsg", from.id(), message.payload());
                 } catch (Exception e) {
-                    if (target.adapter().process.isAlive()) {
+                    if (target.adapter().process.isAlive() && !detaching) {
                         failures.add(new IllegalStateException(
                                 "Relaying ICE message " + from.id() + " -> " + message.remoteId(), e));
                     }
-                    // Otherwise it died while the message was on its way, which is what the drop above covers.
+                    // Otherwise the target died while the message was on its way, which is what the drop above
+                    // covers, or the sender was detached and its delivery interrupted.
                 }
             });
         }
