@@ -50,8 +50,7 @@ final class IntegrationTestSupport {
 
     /**
      * Records how a run ended in its {@code result.txt}, then deletes the logs of all but the latest passed runs of
-     * the same test. A failed run also gets a {@link FailureDigest}. Runs that failed, or never got as far as this,
-     * are left alone.
+     * the same test. Runs that failed, or never got as far as this, are left alone.
      */
     static void finishRun(Path runDir, Optional<Throwable> failure) throws IOException {
         String result = failure.map(f -> {
@@ -61,9 +60,6 @@ final class IntegrationTestSupport {
                 })
                 .orElse(PASSED + "\n");
         Files.writeString(runDir.resolve(RESULT_FILE), result);
-        if (failure.isPresent()) {
-            FailureDigest.write(runDir, result.substring(result.indexOf('\n') + 2));
-        }
 
         List<Path> passedRuns;
         try (Stream<Path> runs = Files.list(runDir.getParent())) {

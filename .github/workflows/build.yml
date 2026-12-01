@@ -50,11 +50,8 @@ jobs:
           key: mock-game-${{ hashFiles('gradle.properties') }}
       - name: Run integration tests
         run: ./gradlew --stacktrace -PjavafxClasspath=compileOnly integrationTest
-      - name: Summarize failed test runs
-        # Puts each failed run's digest on the run page and gathers those runs for their own artifact.
-        if: failure()
-        run: .github/scripts/collect-integration-test-failures.sh integration-test-failures-${{ matrix.os }}
       - name: Upload failed test runs
+        # The *FailureReport task gathers them, and lists them in the job summary.
         if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -104,11 +101,8 @@ jobs:
         run: docker pull coturn/coturn:4.6.2
       - name: Run TURN integration tests
         run: ./gradlew --stacktrace -PjavafxClasspath=compileOnly turnIntegrationTest
-      - name: Summarize failed test runs
-        # Puts each failed run's digest on the run page and gathers those runs for their own artifact.
-        if: failure()
-        run: .github/scripts/collect-integration-test-failures.sh turn-integration-test-failures
       - name: Upload failed test runs
+        # The *FailureReport task gathers them, and lists them in the job summary.
         if: failure()
         uses: actions/upload-artifact@v7
         with:
