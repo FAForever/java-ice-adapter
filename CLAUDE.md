@@ -2,8 +2,9 @@
 
 ## Build and unit tests
 
-- Needs JDK 25. On this Mac the default JDK is older, so prefix every Gradle call with
-  `JAVA_HOME=$(/usr/libexec/java_home -v 25)`.
+- Needs JDK 25, pinned in `.sdkmanrc`. Run `sdk env install` once, then `sdk env` (or enable
+  `sdkman_auto_env`) before calling Gradle. A shell you call through a tool doesn't keep state, so run
+  `source ~/.sdkman/bin/sdkman-init.sh && sdk env` in the same command as Gradle.
 - `./gradlew test` runs the unit tests.
 - `./gradlew spotlessApply` fixes formatting; `check` fails on `spotlessCheck`.
 
