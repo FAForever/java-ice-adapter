@@ -240,7 +240,10 @@ class TurnRelayIT {
                                     NOT_CONNECTING))
                     .as(player.login() + " connected through a private relay")
                     .isInstanceOf(TimeoutException.class);
-            // Not connecting must come from the pairing, not from candidates that never arrived.
+        }
+        // Not connecting must come from the pairing, not from candidates that never arrived. Checked after both
+        // waits, as the adapters keep offering again during them.
+        for (Player player : new Player[] {alice, bob}) {
             assertThat(lobby.signalling().failuresFrom(player))
                     .as("ICE relay failures from " + player.login())
                     .isEmpty();
