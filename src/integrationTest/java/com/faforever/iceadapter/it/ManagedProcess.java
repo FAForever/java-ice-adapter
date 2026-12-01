@@ -153,12 +153,12 @@ class ManagedProcess implements AutoCloseable {
         try {
             jcmd(platform, pid, "Thread.print", "-l");
             Path jcmdOutput = platform.resolveSibling(stem + "-jcmd.txt");
-            jcmd(jcmdOutput, pid, "Thread.dump_to_file", all.toString());
+            jcmd(jcmdOutput, pid, "Thread.dump_to_file", jcmdPath(all));
             if (!flightRecorded) {
                 return "thread dumps of " + name + " in " + platform + " and " + all;
             }
             Path recording = platform.resolveSibling(stem + ".jfr");
-            jcmd(jcmdOutput, pid, "JFR.dump", "name=" + FLIGHT_RECORDING, "filename=" + recording);
+            jcmd(jcmdOutput, pid, "JFR.dump", "name=" + FLIGHT_RECORDING, "filename=" + jcmdPath(recording));
             return "thread dumps of " + name + " in " + platform + " and " + all + ", flight recording in " + recording;
         } catch (IOException | TimeoutException e) {
             return "no thread dump of " + name + ": " + e;
@@ -177,10 +177,25 @@ class ManagedProcess implements AutoCloseable {
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(output.toFile()))
                 .start();
-        if (!jcmd.waitFor(30, TimeUnit.SECONDS)) {
-            jcmd.destroyForcibly();
-            throw new TimeoutException("jcmd " + String.join(" ", arguments) + " did not finish; see " + output);
+        try {
+            if (!jcmd.waitFor(30, TimeUnit.SECONDS)) {
+                throw new TimeoutException("jcmd " + String.join(" ", arguments) + " did not finish; see " + output);
+            }
+        } finally {
+            // Also when JUnit interrupts the wait: jcmd must not outlive the test.
+            if (jcmd.isAlive()) {
+                jcmd.destroyForcibly();
+            }
         }
+    }
+
+    /**
+     * {@code path} as a diagnostic command argument. jcmd joins its arguments into one command line that the JVM
+     * splits at spaces again, so the path is quoted; and with forward slashes, which Java accepts on Windows too, so
+     * the parser never sees a backslash.
+     */
+    private static String jcmdPath(Path path) {
+        return '"' + path.toAbsolutePath().toString().replace('\\', '/') + '"';
     }
 
     boolean isAlive() {
