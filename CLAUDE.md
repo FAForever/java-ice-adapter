@@ -16,9 +16,9 @@ as subprocesses. They talk to the adapter over its JSON-RPC port and to the game
 - `./gradlew integrationTest` runs everything except `@Tag("turn")`. It needs no containers and runs on
   Linux, Windows and macOS CI.
 - `./gradlew turnIntegrationTest` runs only `@Tag("turn")` (`TurnRelayIT`). It starts a coturn container
-  (`CoturnServer`). There is no Docker here; use Podman:
-  `PATH=/opt/podman/bin:$PATH ICE_IT_CONTAINER_CLI=podman`. Add `ICE_IT_REQUIRE_TURN=1` so a missing
-  coturn fails the run instead of skipping it.
+  (`CoturnServer`) with `docker compose`. Set `ICE_IT_CONTAINER_CLI=podman` to use Podman instead; it
+  needs a compose provider. Add `ICE_IT_REQUIRE_TURN=1` so a missing coturn fails the run instead of
+  skipping it.
 - Pick a subset with `--tests '*ReconnectIT'`. Pass `--rerun` when repeating a run, because the task is
   otherwise up to date.
 
