@@ -497,6 +497,11 @@ public class PeerIceModule {
      * Sends from here on over {@code selected}: its local candidate's socket, to its remote candidate's address. These
      * are the socket and address ice4j's component socket would use if it had picked this pair. Falls back to the
      * component socket for a local candidate whose socket is not exposed.
+     *
+     * <p>Works around <a href="https://github.com/jitsi/ice4j/issues/328">jitsi/ice4j#328</a>: when two candidate
+     * pairs have the same priority, the controlling agent can nominate both, and the component socket then sends on
+     * the pair nominated first instead of the selected one. Revisit once the adapter uses an ice4j version that
+     * fixes it.
      */
     private void selectDataPath(CandidatePair selected) {
         LocalCandidate local = selected.getLocalCandidate();

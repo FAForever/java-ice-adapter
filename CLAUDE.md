@@ -69,7 +69,9 @@ Building blocks:
 - The component socket fixes its active socket at the first nominated pair.
 - It drops packets from addresses that are not on a SUCCEEDED pair, and logs "Discarded N packets" every
   100 drops.
-- The default nominator can nominate two pairs.
+- The default nominator can nominate two pairs when their priorities are equal, e.g. an IPv4 and an IPv6 host
+  candidate ([jitsi/ice4j#328](https://github.com/jitsi/ice4j/issues/328), reproduction:
+  https://github.com/Brutus5000/ice4j-double-nomination).
 - The adapter therefore sends game data on the selected pair's own socket (`PeerIceModule.selectDataPath`).
 - TURN allocations get at least 600 s (RFC 5766/8656). coturn applies that floor on Allocate but not on
   Refresh.
