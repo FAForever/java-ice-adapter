@@ -1,5 +1,6 @@
 package com.faforever.iceadapter.ice;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -24,8 +25,10 @@ final class TurnServerSelection {
         List<IceServer> turnServers = iceServers.stream()
                 .filter(server -> !server.getTurnAddresses().isEmpty())
                 .toList();
+        // One deadline for all servers: their pings run in parallel, so waiting must not add up.
+        Instant deadline = Instant.now().plus(IceServer.LATENCY_WAIT);
         List<IceServer> acceptable = turnServers.stream()
-                .filter(server -> server.hasAcceptableLatency(acceptableLatencyMs))
+                .filter(server -> server.hasAcceptableLatency(acceptableLatencyMs, deadline))
                 .toList();
         return acceptable.isEmpty() ? new Selection(turnServers, false) : new Selection(acceptable, true);
     }
