@@ -21,6 +21,9 @@ dependencies {
     implementation("org.projectlombok:lombok:$lombokVersion")
     testAnnotationProcessor("org.projectlombok:lombok:$lombokVersion")
     testImplementation("org.projectlombok:lombok:$lombokVersion")
+    testImplementation(platform("org.junit:junit-bom:5.10.2"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
     annotationProcessor("info.picocli:picocli-codegen:$picocliVersion")
     implementation("info.picocli:picocli:$picocliVersion")
@@ -68,8 +71,9 @@ shadowJar {
     }
 }
 
-// src/test only holds main()-style manual experiments, no JUnit tests.
+// src/test holds JUnit unit tests next to main()-style manual experiments.
 tasks.named("test") {
+    useJUnitPlatform()
     failOnNoDiscoveredTests = false
 }
 
