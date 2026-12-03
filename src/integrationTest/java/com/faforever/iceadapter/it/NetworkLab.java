@@ -838,6 +838,10 @@ final class NetworkLab implements AutoCloseable {
         /** Adds {@code next} before removing {@code current}, so the network and the default route stay. */
         private void replaceAddress(String namespace, String device, String current, String next, String gateway)
                 throws Exception {
+            // next joins as a secondary address of the same /24; without promotion, deleting the primary deletes it
+            // too, and with it the uplink's only route. Whether promotion is on depends on the host (Fedora: yes,
+            // GitHub's Ubuntu runners: no), so set it.
+            inNamespace(namespace, "sysctl", "-qw", "net.ipv4.conf." + device + ".promote_secondaries=1");
             inNamespace(namespace, "ip", "addr", "add", next + "/24", "dev", device);
             inNamespace(namespace, "ip", "addr", "del", current + "/24", "dev", device);
             if (gateway != null) {
