@@ -70,6 +70,13 @@ public class PeerIceModule {
     private static final int FORCE_SRFLX_COUNT = 1;
     private static final int FORCE_RELAY_COUNT = 2;
 
+    // How long the offerer waits for an answer: the first wait, and the longest any wait gets. The answer takes the
+    // signalling round trip through the lobby server plus the answerer's gathering, so a slow server or a far-away
+    // answerer can need more than the first wait. Every wait that expires doubles the next one for this peer.
+    private static final long FIRST_ANSWER_TIMEOUT_MILLIS = 6000;
+    private static final long MAX_ANSWER_TIMEOUT_MILLIS = 24000;
+    private static final int MAX_ANSWER_WAIT_LEVEL = 2;
+
     private final Peer peer;
 
     private Agent agent;
@@ -96,6 +103,12 @@ public class PeerIceModule {
     private final List<Long> connectivityAttemptTimes = new ArrayList<>();
     // How often have we been waiting for a response to local candidates/offer
     private final AtomicInteger awaitingCandidatesEventId = new AtomicInteger(0);
+    // How long the next offer waits for its answer, see answerTimeoutMillis: up one each time a wait expires, and set
+    // from how long the answer really took once a connection comes up, so it follows the signalling as it is now.
+    private final AtomicInteger answerWaitLevel = new AtomicInteger(0);
+    // When we sent our last offer, and how long its answer took to arrive; only the offerer uses them
+    private volatile long offerSentAtNanos;
+    private volatile long lastAnswerMillis = -1;
 
     private final Lock lockInit = new ReentrantLock();
     private final Lock lockLostConnection = new ReentrantLock();
@@ -252,11 +265,14 @@ public class PeerIceModule {
                         .map(it -> it.type().toString() + "(" + it.protocol() + ")")
                         .collect(Collectors.joining(", ")));
         setState(AWAITING_CANDIDATES);
+        offerSentAtNanos = System.nanoTime();
+        lastAnswerMillis = -1;
         rpcService.onIceMsg(localCandidatesMessage);
 
-        // Make sure to abort the connection process and reinitiate when we haven't received an answer to our offer in 6
-        // seconds, candidate packet was probably lost
+        // Abort and offer again when no answer arrives in time: the offer or the answer was lost, or the signalling is
+        // slower than the wait, which the next attempt then waits longer for
         final int currentAwaitingCandidatesEventId = awaitingCandidatesEventId.incrementAndGet();
+        final long answerTimeoutMillis = answerTimeoutMillis(answerWaitLevel.get());
         CompletableFuture.runAsync(
                 () -> {
                     if (peer.isClosing()) {
@@ -268,10 +284,33 @@ public class PeerIceModule {
                     }
                     if (iceState == AWAITING_CANDIDATES
                             && currentAwaitingCandidatesEventId == awaitingCandidatesEventId.get()) {
+                        int nextLevel =
+                                answerWaitLevel.updateAndGet(level -> Math.min(level + 1, MAX_ANSWER_WAIT_LEVEL));
+                        log.warn(
+                                "{} No answer to our offer within {} ms, offering again; the next wait is {} ms",
+                                getLogPrefix(),
+                                answerTimeoutMillis,
+                                answerTimeoutMillis(nextLevel));
                         onConnectionLost();
                     }
                 },
-                CompletableFuture.delayedExecutor(6000, TimeUnit.MILLISECONDS, IceAdapter.getExecutor()));
+                CompletableFuture.delayedExecutor(
+                        answerTimeoutMillis, TimeUnit.MILLISECONDS, IceAdapter.getExecutor()));
+    }
+
+    /** How long an offer waits for its answer at {@code level}: 6 s, doubling per level, up to 24 s. */
+    static long answerTimeoutMillis(int level) {
+        return Math.min(
+                FIRST_ANSWER_TIMEOUT_MILLIS << Math.clamp(level, 0, MAX_ANSWER_WAIT_LEVEL), MAX_ANSWER_TIMEOUT_MILLIS);
+    }
+
+    /** The lowest level whose wait is half as long again as an answer that took {@code answerMillis}. */
+    static int answerWaitLevelFor(long answerMillis) {
+        int level = 0;
+        while (level < MAX_ANSWER_WAIT_LEVEL && answerTimeoutMillis(level) * 2 < answerMillis * 3) {
+            level++;
+        }
+        return level;
     }
 
     private List<IceServer> getViableIceServers() {
@@ -327,6 +366,7 @@ public class PeerIceModule {
                                         iceState.getMessage());
                                 return;
                             }
+                            lastAnswerMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - offerSentAtNanos);
 
                         } else {
                             // Check if we are already processing an ICE offer and if so stop it
@@ -419,6 +459,16 @@ public class PeerIceModule {
 
         if (peer.isLocalOffer()) {
             connectivityChecker.start();
+            // Only now: an answer to an earlier offer can arrive while the next one waits, and it never connects
+            long answerMillis = lastAnswerMillis;
+            if (answerMillis >= 0) {
+                answerWaitLevel.set(answerWaitLevelFor(answerMillis));
+                log.info(
+                        "{} The answer took {} ms; the next offer waits {} ms",
+                        getLogPrefix(),
+                        answerMillis,
+                        answerTimeoutMillis(answerWaitLevel.get()));
+            }
         }
 
         listenerThread =

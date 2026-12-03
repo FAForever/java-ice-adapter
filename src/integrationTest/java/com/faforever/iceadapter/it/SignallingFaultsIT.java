@@ -37,8 +37,13 @@ class SignallingFaultsIT {
         lobby.host(alice);
 
         lobby.signallingFaults().dropNext(alice, bob, 1);
+        long start = System.nanoTime();
         lobby.join(bob, RE_OFFER);
 
+        // The first wait (6 s) plus the pause (5 s) and connecting: a lost offer must not cost a longer wait.
+        assertThat(Duration.ofNanos(System.nanoTime() - start))
+                .as("link up after the lost offer")
+                .isLessThan(Duration.ofSeconds(20));
         assertThat(lobby.signallingFaults().sent(alice, bob))
                 .as("offers from alice")
                 .isGreaterThanOrEqualTo(2);
