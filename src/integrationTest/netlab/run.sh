@@ -16,7 +16,7 @@ image="faf-ice-adapter-netlab"
 # Separate output directories for runs at once: NETLAB_OUT=build/netlab-cpu1 etc.
 out="$repo/${NETLAB_OUT:-build/netlab}"
 
-"$cli" build --tag "$image" "$repo/src/integrationTest/netlab"
+"$cli" build --file "$repo/src/integrationTest/netlab/Containerfile" --tag "$image" "$repo/src/integrationTest/netlab"
 mkdir -p "$out"
 
 # Two runs at once need a Gradle volume each: a shared one fails with "Timeout waiting to lock journal cache".
