@@ -391,7 +391,9 @@ final class NetworkLab implements AutoCloseable {
         private final String bridgePort;
         private final Map<Direction, Impairment> impairments =
                 new java.util.EnumMap<>(Map.of(Direction.UPLOAD, Impairment.NONE, Direction.DOWNLOAD, Impairment.NONE));
-        private final java.util.Set<Direction> cut = java.util.EnumSet.noneOf(Direction.class);
+        /** Cuts that have not ended yet, per direction: outages may overlap, and each ends on its own. */
+        private final Map<Direction, Integer> cuts =
+                new java.util.EnumMap<>(Map.of(Direction.UPLOAD, 0, Direction.DOWNLOAD, 0));
 
         private Uplink(String namespace, String device, String bridgePort) {
             this.namespace = namespace;
@@ -409,7 +411,7 @@ final class NetworkLab implements AutoCloseable {
         /** From now on, traffic going {@code direction} is delayed and dropped as {@code impairment} says. */
         synchronized void impair(Direction direction, Impairment impairment) throws Exception {
             impairments.put(direction, impairment);
-            if (!cut.contains(direction)) {
+            if (cuts.get(direction) == 0) {
                 applyQdisc(direction, impairment.netem());
             }
         }
@@ -421,23 +423,33 @@ final class NetworkLab implements AutoCloseable {
             }
         }
 
-        /** Drops everything going {@code direction}; the other direction carries on. */
+        /**
+         * Drops everything going {@code direction} until the matching {@link #restore(Direction)}; the other
+         * direction carries on.
+         */
         synchronized void cut(Direction direction) throws Exception {
-            cut.add(direction);
-            applyQdisc(direction, List.of("netem", "loss", "100%"));
+            if (cuts.merge(direction, 1, Integer::sum) == 1) {
+                applyQdisc(direction, List.of("netem", "loss", "100%"));
+            }
         }
 
-        /** Ends every {@link #cut()}; the link goes back to its impairments. */
+        /** Ends a {@link #cut()}; the link goes back to its impairments once no other cut holds it. */
         synchronized void restore() throws Exception {
             for (Direction direction : Direction.BOTH) {
                 restore(direction);
             }
         }
 
-        /** Ends a cut of {@code direction}. */
+        /** Ends a cut of {@code direction}; traffic flows again once no other cut holds it. */
         synchronized void restore(Direction direction) throws Exception {
-            cut.remove(direction);
-            applyQdisc(direction, impairments.get(direction).netem());
+            int left = cuts.get(direction);
+            if (left == 0) {
+                throw new IllegalStateException(direction + " of " + namespace + " is not cut");
+            }
+            cuts.put(direction, left - 1);
+            if (left == 1) {
+                applyQdisc(direction, impairments.get(direction).netem());
+            }
         }
 
         private void attach(String address) throws Exception {
@@ -477,7 +489,8 @@ final class NetworkLab implements AutoCloseable {
         }
 
         private String diagnostics() {
-            return "impairments " + impairments + (cut.isEmpty() ? "" : ", cut " + cut) + "\n"
+            return "impairments " + impairments + (cuts.values().stream().allMatch(n -> n == 0) ? "" : ", cuts " + cuts)
+                    + "\n"
                     + capture(List.of("ip", "netns", "exec", namespace, "tc", "-s", "qdisc", "show", "dev", device))
                     + capture(List.of("ip", "netns", "exec", INTERNET, "tc", "-s", "qdisc", "show", "dev", bridgePort));
         }

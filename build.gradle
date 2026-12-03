@@ -223,19 +223,41 @@ def registerIntegrationTest = { String taskName, String taskDescription, Closure
     }
 }
 
-registerIntegrationTest("integrationTest", "Runs the adapter jar against faf-test-harness mock games.") { it.excludeTags("turn", "netlab") }
+registerIntegrationTest("integrationTest", "Runs the adapter jar against faf-test-harness mock games.") { it.excludeTags("turn", "large-lobby", "netlab") }
 
 // Needs Docker: starts a coturn container and forces all traffic through it. Kept apart from integrationTest
 // because Windows and macOS CI runners cannot run Linux containers.
 registerIntegrationTest("turnIntegrationTest", "Runs the adapter jar against a coturn TURN server in Docker.") { it.includeTags("turn") }
 
+// An 8v8 lobby: 16 adapters and 16 games on one machine, plus a soak. Too heavy for every CI run.
+// -PlargeLobbySoakMinutes=N sets the length of the soak (default 2).
+registerIntegrationTest("largeLobbyIntegrationTest", "Runs 16-player lobbies and a soak against the adapter jar.") { it.includeTags("large-lobby") }
+tasks.named("largeLobbyIntegrationTest") {
+    def soakMinutes = providers.gradleProperty("largeLobbySoakMinutes").orElse("2")
+    inputs.property("largeLobbySoakMinutes", soakMinutes)
+    systemProperty("largeLobby.soakMinutes", soakMinutes.get())
+}
+
 // Needs root on Linux: players behind NAT, on slow and lossy links, built from network namespaces. Run it through
 // src/integrationTest/netlab/run.sh, which starts a privileged container; anywhere else the tests skip.
-registerIntegrationTest("netlabIntegrationTest", "Runs the adapter jar behind simulated NATs and impaired links.") { it.includeTags("netlab") }
+// Tests also tagged "slow" (a 15-minute match, a 16-player lobby, a 20-run measurement) only run with -PnetlabSlow.
+registerIntegrationTest("netlabIntegrationTest", "Runs the adapter jar behind simulated NATs and impaired links.") {
+    it.includeTags("netlab")
+    if (!providers.gradleProperty("netlabSlow").isPresent()) {
+        it.excludeTags("slow")
+    }
+}
 tasks.named("netlabIntegrationTest") {
     // -Pit.<name>=<value> becomes the system property <name> in the tests, e.g. -Pit.netlab.realPing=true.
     providers.gradlePropertiesPrefixedBy("it.").get().each { name, value ->
         systemProperty(name.substring("it.".length()), value)
+    }
+    // ChaosIT: -PchaosSeed=N replays a run, -PchaosSteps=N sets its length.
+    ["chaosSeed": "chaos.seed", "chaosSteps": "chaos.steps"].each { gradleName, systemName ->
+        def value = providers.gradleProperty(gradleName)
+        if (value.isPresent()) {
+            systemProperty(systemName, value.get())
+        }
     }
 }
 
