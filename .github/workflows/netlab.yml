@@ -2,6 +2,8 @@
 # container (src/integrationTest/netlab/run.sh). Too slow for every push, so it runs on demand only: from the Actions
 # tab, or on a pull request carrying the label "netlab" (again on every push to it while the label is on).
 # Each job is one slice of the lab and must finish within 15 minutes; a slice that outgrows that gets split.
+# The tests tagged "slow" (LongMatchIT, ImpairedLargeLobbyIT, NominationRaceIT) are for local runs with -PnetlabSlow:
+# a runner's 4 CPUs are too few for 32 JVMs, and the others run longer than a slice may.
 
 name: Network lab
 
@@ -28,6 +30,18 @@ jobs:
             tests: >-
               --tests com.faforever.iceadapter.it.TurnLatencyFilterIT
               --tests com.faforever.iceadapter.it.IcmpBlockedIT
+          - slice: unstable-links
+            tests: --tests com.faforever.iceadapter.it.UnstableLinkIT
+          - slice: frozen-processes
+            tests: --tests com.faforever.iceadapter.it.FreezeIT
+          - slice: edge-cases
+            tests: >-
+              --tests com.faforever.iceadapter.it.FarAwayPlayerIT
+              --tests com.faforever.iceadapter.it.VirtualAdaptersIT
+              --tests com.faforever.iceadapter.it.PublicStunIT
+              --tests com.faforever.iceadapter.it.TurnServerRestartIT
+          - slice: chaos
+            tests: --tests com.faforever.iceadapter.it.ChaosIT
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
