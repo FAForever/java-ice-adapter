@@ -75,6 +75,9 @@ class NetworkChangeIT {
         Mark beforeOutage = lobby.mark();
         alice.cut();
         Thread.sleep(LabPair.ECHO_TIMEOUT.multipliedBy(2).toMillis());
+        // Restore only once both sides declared the link lost, so a late echo check cannot skip the reconnect.
+        players.get(0).link(players.get(1)).awaitDown(beforeOutage, LabPair.ECHO_TIMEOUT);
+        players.get(1).link(players.get(0)).awaitDown(beforeOutage, LabPair.ECHO_TIMEOUT);
         alice.restore();
 
         pair.awaitReconnected(players, beforeOutage);

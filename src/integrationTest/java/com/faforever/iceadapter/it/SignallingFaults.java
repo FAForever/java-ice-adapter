@@ -61,24 +61,23 @@ final class SignallingFaults {
     }
 
     /**
-     * Called by the relay for each message before delivering it, on the sender's relay thread: counts it, waits out
-     * a delay, and returns whether to deliver it.
+     * The latency a message {@code fromId} sends to {@code toId} now gets. The relay reads it when the message
+     * arrives, so a change of latency only affects messages sent after it, also while earlier ones are held back.
      */
-    boolean beforeDelivery(int fromId, int toId) throws InterruptedException {
-        return beforeDelivery(fromId, toId, System.nanoTime());
+    synchronized Duration latency(int fromId, int toId) {
+        return latencies.getOrDefault(List.of(fromId, toId), Duration.ZERO);
     }
 
     /**
-     * Like {@link #beforeDelivery(int, int)} for a message the adapter sent at {@code sentAt} ({@link
-     * System#nanoTime()}).
+     * Called by the relay for each message before delivering it, on the sender's relay thread: counts it, waits until
+     * {@code latency} after {@code sentAt} ({@link System#nanoTime()}) and out a delay, and returns whether to
+     * deliver it.
      */
-    boolean beforeDelivery(int fromId, int toId, long sentAt) throws InterruptedException {
+    boolean beforeDelivery(int fromId, int toId, long sentAt, Duration latency) throws InterruptedException {
         Fault fault;
-        Duration latency;
         synchronized (this) {
             sent.merge(List.of(fromId, toId), 1, Integer::sum);
             fault = rules(fromId, toId).poll();
-            latency = latencies.getOrDefault(List.of(fromId, toId), Duration.ZERO);
         }
         long wait = sentAt + latency.toNanos() - System.nanoTime();
         if (wait > 0) {
