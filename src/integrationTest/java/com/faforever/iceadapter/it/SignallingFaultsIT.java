@@ -14,9 +14,9 @@ import org.junit.jupiter.api.extension.RegisterExtension;
  * answer to its offer, then gives up on the attempt and offers again 5 s later. The answerer never retries on its own;
  * a new offer replaces whatever it was doing.
  *
- * <p>Only a lost offer can be recovered from on host candidates alone. Once the answerer has made a connection
- * attempt, it stops offering and accepting host candidates for two minutes, so any recovery that has to replace its
- * attempt needs a relay; those tests run through coturn and carry the {@code turn} tag.
+ * <p>Once the answerer has made a connection attempt, its reconnect escalation stops offering and accepting host
+ * candidates for two minutes. Where host candidates are all there is, it falls back to them rather than answer with
+ * none; the same recoveries are also checked through coturn, in the tests that carry the {@code turn} tag.
  */
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class SignallingFaultsIT {
@@ -78,6 +78,42 @@ class SignallingFaultsIT {
         alice.awaitLog("ICE MESSAGE IGNORED for id: " + bob.id());
         assertThat(alice.relays()).as("alice's relays after the late message").isEmpty();
         assertThat(alice.adapter().process.isAlive()).as("alice's adapter").isTrue();
+    }
+
+    /** Like {@link #offererOffersAgainWhenTheAnswerIsLost()}, with host candidates only: no STUN, no TURN. */
+    @Test
+    void offererOffersAgainWhenTheAnswerIsLostOnHostCandidatesAlone() throws Exception {
+        Player alice = lobby.player("alice").start();
+        Player bob = lobby.player("bob").start();
+        lobby.host(alice);
+
+        lobby.signallingFaults().dropNext(bob, alice, 1);
+        lobby.join(bob, RE_OFFER);
+
+        assertThat(lobby.signallingFaults().sent(alice, bob))
+                .as("offers from alice")
+                .isGreaterThanOrEqualTo(2);
+        lobby.awaitTrafficBetween(alice, bob);
+        alice.link(bob).assertConnectedVia("host");
+        bob.link(alice).assertConnectedVia("host");
+    }
+
+    /** Like {@link #connectionComesUpAfterTheOfferWasHeldBackByALagSpike()}, with host candidates only. */
+    @Test
+    void connectionComesUpAfterALagSpikeOnHostCandidatesAlone() throws Exception {
+        Player alice = lobby.player("alice").start();
+        Player bob = lobby.player("bob").start();
+        lobby.host(alice);
+
+        lobby.signallingFaults().delayNext(alice, bob, SERVER_LAG);
+        lobby.join(bob, RE_OFFER);
+
+        assertThat(lobby.signallingFaults().sent(alice, bob))
+                .as("offers from alice")
+                .isGreaterThanOrEqualTo(2);
+        lobby.awaitTrafficBetween(alice, bob);
+        alice.link(bob).assertConnectedVia("host");
+        bob.link(alice).assertConnectedVia("host");
     }
 
     /**
