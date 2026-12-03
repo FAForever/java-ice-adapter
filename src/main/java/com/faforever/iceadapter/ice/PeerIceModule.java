@@ -273,32 +273,21 @@ public class PeerIceModule {
             return allIceServers;
         }
 
-        // Try servers with acceptable latency
-        List<IceServer> viableIceServers =
-                allIceServers.stream().filter(IceServer::hasAcceptableLatency).collect(Collectors.toList());
-        if (!viableIceServers.isEmpty()) {
-            log.info(
-                    "Using all viable ice servers: {}",
-                    viableIceServers.stream()
-                            .map(it -> "["
-                                    + it.getTurnAddresses().stream()
-                                            .map(TransportAddress::toString)
-                                            .collect(Collectors.joining(", "))
-                                    + "]")
-                            .collect(Collectors.joining(", ")));
-            return viableIceServers;
-        }
-
+        // TURN servers with acceptable latency, or all TURN servers if none is fast enough
+        TurnServerSelection.Selection selection =
+                TurnServerSelection.forGathering(allIceServers, IceAdapter.getAcceptableLatency());
         log.info(
-                "Using all ice servers: {}",
-                allIceServers.stream()
+                selection.onlyAcceptable()
+                        ? "Using TURN servers with acceptable latency: {}"
+                        : "No TURN server within the acceptable latency, using all TURN servers: {}",
+                selection.servers().stream()
                         .map(it -> "["
                                 + it.getTurnAddresses().stream()
                                         .map(TransportAddress::toString)
                                         .collect(Collectors.joining(", "))
                                 + "]")
                         .collect(Collectors.joining(", ")));
-        return allIceServers;
+        return selection.servers();
     }
 
     /**

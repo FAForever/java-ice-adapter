@@ -1,0 +1,32 @@
+package com.faforever.iceadapter.ice;
+
+import java.util.List;
+
+/**
+ * Picks the TURN servers to gather relayed candidates from. Only servers with a TURN address take part: the public
+ * STUN servers the adapter always adds have no latency and must not count as fast TURN servers, or a player whose
+ * every TURN server pinged slowly would end up with none.
+ */
+final class TurnServerSelection {
+
+    /**
+     * The TURN servers to use, and whether they are only those with acceptable latency ({@code false}: none was, so
+     * these are all TURN servers).
+     */
+    record Selection(List<IceServer> servers, boolean onlyAcceptable) {}
+
+    private TurnServerSelection() {}
+
+    /**
+     * The TURN servers whose latency is acceptable, or all TURN servers if none is: a slow relay beats no relay.
+     */
+    static Selection forGathering(List<IceServer> iceServers, double acceptableLatencyMs) {
+        List<IceServer> turnServers = iceServers.stream()
+                .filter(server -> !server.getTurnAddresses().isEmpty())
+                .toList();
+        List<IceServer> acceptable = turnServers.stream()
+                .filter(server -> server.hasAcceptableLatency(acceptableLatencyMs))
+                .toList();
+        return acceptable.isEmpty() ? new Selection(turnServers, false) : new Selection(acceptable, true);
+    }
+}

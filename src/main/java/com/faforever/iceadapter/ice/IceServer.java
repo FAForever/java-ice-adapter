@@ -1,6 +1,5 @@
 package com.faforever.iceadapter.ice;
 
-import com.faforever.iceadapter.IceAdapter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalDouble;
@@ -20,8 +19,9 @@ public class IceServer {
     public static final Pattern urlPattern = Pattern.compile(
             "(?<protocol>stun|turn):(?<host>(\\w|\\.)+)(:(?<port>\\d+))?(\\?transport=(?<transport>(tcp|udp)))?");
 
-    public boolean hasAcceptableLatency() {
+    /** Whether the measured round trip is below the given latency; an unmeasured or failed ping counts as acceptable. */
+    public boolean hasAcceptableLatency(double acceptableLatencyMs) {
         OptionalDouble rtt = this.getRoundTripTime().join();
-        return rtt.isEmpty() || rtt.getAsDouble() < IceAdapter.getAcceptableLatency();
+        return rtt.isEmpty() || rtt.getAsDouble() < acceptableLatencyMs;
     }
 }
