@@ -4,23 +4,13 @@ import static com.faforever.iceadapter.debug.Debug.debug;
 
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.telemetry.CoturnServer;
-import com.faforever.iceadapter.util.PingWrapper;
-import com.google.common.cache.CacheBuilder;
-import com.google.common.cache.CacheLoader;
-import com.google.common.cache.LoadingCache;
-import java.net.URI;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.OptionalDouble;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
@@ -33,9 +23,6 @@ import org.ice4j.TransportAddress;
  */
 @Slf4j
 public class GameSession {
-
-    private static final String STUN = "stun";
-    private static final String TURN = "turn";
 
     private static final List<TransportAddress> PUBLIC_STUN_SERVERS = List.of(
             new TransportAddress("stun.cloudflare.com", 3478, Transport.UDP),
@@ -113,98 +100,29 @@ public class GameSession {
      * Called by the client via jsonRPC
      */
     public static void setIceServers(List<Map<String, Object>> iceServersData) {
+        // One probe per call, so each host is pinged once even if several servers name it.
+        LatencyProbe latencyProbe =
+                IceAdapter.getPingCount() > 0 ? new PingLatencyProbe(IceAdapter.getPingCount()) : LatencyProbe.NONE;
+        List<IceServer> fromClient = iceServersData.stream()
+                .map(data -> IceServer.fromClient(data, latencyProbe))
+                .toList();
+
+        // Parse first, then refill: gathering on other threads reads this list, which is not thread-safe, so keep the
+        // time it is half filled short.
         iceServers.clear();
+        PUBLIC_STUN_SERVERS.stream().map(IceServer::stunOnly).forEach(iceServers::add);
+        iceServers.addAll(fromClient);
 
-        PUBLIC_STUN_SERVERS.forEach(stunServer -> {
-            var iceServer = new IceServer();
-            iceServer.getStunAddresses().add(stunServer);
-            iceServers.add(iceServer);
-        });
-
-        if (iceServersData.isEmpty()) {
-            return;
-        }
-
-        // For caching RTT to a given host (the same host can appear in multiple urls)
-        LoadingCache<String, CompletableFuture<OptionalDouble>> hostRTTCache = CacheBuilder.newBuilder()
-                .build(new CacheLoader<>() {
-                    @Override
-                    public CompletableFuture<OptionalDouble> load(String host) {
-                        return PingWrapper.getLatency(host, IceAdapter.getPingCount())
-                                .thenApply(OptionalDouble::of)
-                                .exceptionally(ex -> OptionalDouble.empty());
-                    }
-                });
-
-        Set<CoturnServer> coturnServers = new HashSet<>();
-
-        for (Map<String, Object> iceServerData : iceServersData) {
-            IceServer iceServer = new IceServer();
-
-            if (iceServerData.containsKey("username")) {
-                iceServer.setTurnUsername((String) iceServerData.get("username"));
-            }
-            if (iceServerData.containsKey("credential")) {
-                iceServer.setTurnCredential((String) iceServerData.get("credential"));
-            }
-
-            if (iceServerData.containsKey("urls")) {
-                List<String> urls;
-                Object urlsData = iceServerData.get("urls");
-                if (urlsData instanceof List) {
-                    urls = (List<String>) urlsData;
-                } else {
-                    urls = Collections.singletonList((String) iceServerData.get("url"));
-                }
-
-                urls.stream()
-                        .map(stringUrl -> {
-                            try {
-                                return new URI(stringUrl);
-                            } catch (Exception e) {
-                                log.warn("Invalid ICE server URI: {}", stringUrl);
-                                return null;
-                            }
-                        })
-                        .filter(Objects::nonNull)
-                        .forEach(uri -> {
-                            String host = uri.getHost();
-                            int port = uri.getPort() == -1 ? 3478 : uri.getPort();
-                            Transport transport = Optional.ofNullable(uri.getQuery()).stream()
-                                    .flatMap(query -> Arrays.stream(query.split("&")))
-                                    .map(param -> param.split("="))
-                                    .filter(param -> param.length == 2)
-                                    .filter(param -> param[0].equals("transport"))
-                                    .map(param -> param[1])
-                                    .map(Transport::parse)
-                                    .findFirst()
-                                    .orElse(Transport.UDP);
-
-                            TransportAddress address = new TransportAddress(host, port, transport);
-                            switch (uri.getScheme()) {
-                                case STUN -> iceServer.getStunAddresses().add(address);
-                                case TURN -> iceServer.getTurnAddresses().add(address);
-                                default -> log.warn("Invalid ICE server protocol: {}", uri);
-                            }
-
-                            if (IceAdapter.getPingCount() > 0) {
-                                iceServer.setRoundTripTime(hostRTTCache.getUnchecked(host));
-                            }
-
-                            coturnServers.add(new CoturnServer("n/a", host, port, null));
-                        });
-            }
-
-            iceServers.add(iceServer);
-        }
-
-        debug().updateCoturnList(coturnServers);
+        debug().updateCoturnList(fromClient.stream()
+                .flatMap(server -> Stream.concat(server.stunAddresses().stream(), server.turnAddresses().stream()))
+                .map(address -> new CoturnServer("n/a", address.getHostString(), address.getPort(), null))
+                .collect(Collectors.toSet()));
 
         log.info(
                 "Ice Servers set, total addresses: {}",
                 iceServers.stream()
-                        .mapToInt(iceServer -> iceServer.getStunAddresses().size()
-                                + iceServer.getTurnAddresses().size())
+                        .mapToInt(iceServer -> iceServer.stunAddresses().size()
+                                + iceServer.turnAddresses().size())
                         .sum());
     }
 }

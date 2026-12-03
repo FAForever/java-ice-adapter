@@ -69,9 +69,7 @@ class IceServerLatencyTest {
     }
 
     private static IceServer turn(CompletableFuture<OptionalDouble> roundTripTime) {
-        IceServer server = new IceServer();
-        server.getTurnAddresses().add(new TransportAddress("203.0.113.2", 3478, Transport.UDP));
-        server.setRoundTripTime(roundTripTime);
-        return server;
+        return new IceServer(
+                List.of(), List.of(new TransportAddress("203.0.113.2", 3478, Transport.UDP)), "", "", roundTripTime);
     }
 }

@@ -171,7 +171,7 @@ public class PeerIceModule {
 
         // For STUN all servers are relevant (latency is not an issue)
         GameSession.getIceServers().stream()
-                .flatMap(s -> s.getStunAddresses().stream())
+                .flatMap(s -> s.stunAddresses().stream())
                 .forEach(address -> {
                     log.info("{} Add STUN harvester for {}", getLogPrefix(), address.getHostName());
                     agent.addCandidateHarvester(new StunCandidateHarvester(address));
@@ -179,9 +179,9 @@ public class PeerIceModule {
 
         // TURN is latency sensitive
         List<IceServer> iceServers = getViableIceServers();
-        iceServers.forEach(iceServer -> iceServer.getTurnAddresses().forEach(address -> {
+        iceServers.forEach(iceServer -> iceServer.turnAddresses().forEach(address -> {
             var harvester = new GuardedTurnCandidateHarvester(
-                    address, new LongTermCredential(iceServer.getTurnUsername(), iceServer.getTurnCredential()));
+                    address, new LongTermCredential(iceServer.turnUsername(), iceServer.turnCredential()));
             log.info("{} Add TURN harvester for {}", getLogPrefix(), address.getHostName());
             agent.addCandidateHarvester(harvester);
         }));
@@ -282,7 +282,7 @@ public class PeerIceModule {
                         : "No TURN server within the acceptable latency, using all TURN servers: {}",
                 selection.servers().stream()
                         .map(it -> "["
-                                + it.getTurnAddresses().stream()
+                                + it.turnAddresses().stream()
                                         .map(TransportAddress::toString)
                                         .collect(Collectors.joining(", "))
                                 + "]")

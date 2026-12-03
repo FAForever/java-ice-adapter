@@ -195,8 +195,8 @@ public class RPCHandler {
         IceStatus status = new IceStatus(
                 IceAdapter.getVersion(),
                 GameSession.getIceServers().stream()
-                        .mapToInt(s -> s.getTurnAddresses().size()
-                                + s.getStunAddresses().size())
+                        .mapToInt(s ->
+                                s.turnAddresses().size() + s.stunAddresses().size())
                         .sum(),
                 gpgNetServer.getLobbyPort(),
                 gpgNetServer.getLobbyInitMode().getName(),

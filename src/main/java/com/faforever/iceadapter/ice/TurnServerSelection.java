@@ -23,7 +23,7 @@ final class TurnServerSelection {
      */
     static Selection forGathering(List<IceServer> iceServers, double acceptableLatencyMs) {
         List<IceServer> turnServers = iceServers.stream()
-                .filter(server -> !server.getTurnAddresses().isEmpty())
+                .filter(server -> !server.turnAddresses().isEmpty())
                 .toList();
         // One deadline for all servers: their pings run in parallel, so waiting must not add up.
         Instant deadline = Instant.now().plus(IceServer.LATENCY_WAIT);

@@ -57,16 +57,16 @@ class TurnServerSelectionTest {
     }
 
     private static IceServer turn(double roundTripMillis) {
-        IceServer server = new IceServer();
-        server.getTurnAddresses().add(new TransportAddress("203.0.113.2", 3478, Transport.UDP));
-        server.setRoundTripTime(CompletableFuture.completedFuture(
-                Double.isNaN(roundTripMillis) ? OptionalDouble.empty() : OptionalDouble.of(roundTripMillis)));
-        return server;
+        return new IceServer(
+                List.of(),
+                List.of(new TransportAddress("203.0.113.2", 3478, Transport.UDP)),
+                "",
+                "",
+                CompletableFuture.completedFuture(
+                        Double.isNaN(roundTripMillis) ? OptionalDouble.empty() : OptionalDouble.of(roundTripMillis)));
     }
 
     private static IceServer stunOnly() {
-        IceServer server = new IceServer();
-        server.getStunAddresses().add(new TransportAddress("203.0.113.3", 3478, Transport.UDP));
-        return server;
+        return IceServer.stunOnly(new TransportAddress("203.0.113.3", 3478, Transport.UDP));
     }
 }
