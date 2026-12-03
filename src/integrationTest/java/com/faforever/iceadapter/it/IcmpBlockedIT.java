@@ -67,25 +67,28 @@ class IcmpBlockedIT {
     }
 
     /**
-     * A ping that only gives up after 60 s: gathering waits for it at most {@code IceServer.LATENCY_WAIT} (1 s), so
-     * the joiner is connected within a few seconds instead of after the ping's timeout. The timeout is far longer than
-     * starting the players takes, so the pings are still running when the join begins, however slow the start.
+     * A ping that does not answer until the join is over: gathering waits for it at most
+     * {@code IceServer.LATENCY_WAIT} (1 s), so the joiner is connected within a few seconds. Held by the lab, the pings
+     * are certain to still run during the whole join, however long starting the players took.
      */
     @Test
     void joinerConnectsQuicklyDespiteBlockedIcmp() throws Exception {
         NetworkLab lab = lobby.networkLab();
-        lab.icmpBlocked(Duration.ofSeconds(60));
-        Player alice = lobby.player("alice")
-                .at(lab.site("alice", Nat.HOME_ROUTER))
-                .iceServer(lab.iceServer())
-                .start();
-        lobby.host(alice);
-        Player bob = lobby.player("bob")
-                .at(lab.site("bob", Nat.HOME_ROUTER))
-                .iceServer(lab.iceServer())
-                .start();
+        Player alice;
+        Player bob;
+        try (AutoCloseable ping = lab.heldPing()) {
+            alice = lobby.player("alice")
+                    .at(lab.site("alice", Nat.HOME_ROUTER))
+                    .iceServer(lab.iceServer())
+                    .start();
+            lobby.host(alice);
+            bob = lobby.player("bob")
+                    .at(lab.site("bob", Nat.HOME_ROUTER))
+                    .iceServer(lab.iceServer())
+                    .start();
 
-        lobby.join(bob, Duration.ofSeconds(4));
+            lobby.join(bob, Duration.ofSeconds(4));
+        }
         lobby.awaitTrafficBetween(alice, bob);
     }
 }

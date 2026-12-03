@@ -120,6 +120,7 @@ final class NetworkLab implements AutoCloseable {
     private final List<ManagedProcess> stunServers = new ArrayList<>();
     private PublicStun publicStun = PublicStun.UNRESOLVABLE;
     private Path pingDirectory;
+    private Path heldPingRelease;
 
     private NetworkLab(Path logDir) {
         this.logDir = logDir;
@@ -221,6 +222,33 @@ final class NetworkLab implements AutoCloseable {
                 "#!/bin/sh\n# A ping whose echo requests are never answered.\nsleep " + timeout.toMillis() / 1000.0
                         + "\necho \"Request timed out.\"\nexit 1\n");
         ping.toFile().setExecutable(true, false);
+    }
+
+    /**
+     * From now on, adapters find a {@code ping} that answers nothing until the returned handle is closed, and then
+     * gives up as a ping does where ICMP is blocked. For tests that need the adapters' pings still running at a given
+     * moment, however long starting the players took. Closing the lab releases it too. Affects adapters started after.
+     */
+    AutoCloseable heldPing() throws IOException {
+        pingDirectory = logDir.resolve("held-ping-bin");
+        Files.createDirectories(pingDirectory);
+        Path release = pingDirectory.resolve("release");
+        Files.deleteIfExists(release);
+        Path ping = pingDirectory.resolve("ping");
+        Files.writeString(
+                ping,
+                "#!/bin/sh\n# A ping whose echo requests are never answered, until the test releases it.\n"
+                        + "while [ ! -e '" + release + "' ]; do sleep 0.1; done\n"
+                        + "echo \"Request timed out.\"\nexit 1\n");
+        ping.toFile().setExecutable(true, false);
+        heldPingRelease = release;
+        return () -> releaseHeldPing(release);
+    }
+
+    private static void releaseHeldPing(Path release) throws IOException {
+        if (!Files.exists(release)) {
+            Files.createFile(release);
+        }
     }
 
     /**
@@ -894,6 +922,9 @@ final class NetworkLab implements AutoCloseable {
             Files.writeString(logDir.resolve("network-lab.txt"), diagnostics.toString());
         } catch (Exception ignored) {
             // The diagnostics are a bonus; the teardown below matters.
+        }
+        if (heldPingRelease != null) {
+            releaseHeldPing(heldPingRelease);
         }
         if (turnServer != null) {
             turnServer.close();
