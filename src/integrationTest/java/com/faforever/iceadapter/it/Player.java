@@ -81,12 +81,17 @@ final class Player implements AutoCloseable {
 
     /** Waits for the adapter to forward {@code expected} from the game after {@code since}. */
     void awaitFromGame(Mark since, GpgNetMessage expected) throws Exception {
+        awaitFromGame(since, expected, Lobby.TIMEOUT);
+    }
+
+    /** Like {@link #awaitFromGame(Mark, GpgNetMessage)}, waiting up to {@code timeout}. */
+    void awaitFromGame(Mark since, GpgNetMessage expected, Duration timeout) throws Exception {
         adapter.events.await(
                 since.of(adapter),
                 AdapterEvent.FromGame.class,
                 fromGame -> fromGame.message().equals(expected),
                 "GPGNet " + expected + " from the game",
-                Lobby.TIMEOUT);
+                timeout);
     }
 
     /** Passes {@code message} to this player's game, as the client does for the lobby server. */
@@ -111,6 +116,22 @@ final class Player implements AutoCloseable {
                     since.of(adapter),
                     AdapterEvent.PeerConnected.class,
                     event -> !event.connected(),
+                    "lost connection",
+                    Duration.ZERO);
+            throw new AssertionError(login() + "'s adapter reported " + lost);
+        } catch (TimeoutException expected) {
+            // None, as it should be.
+        }
+    }
+
+    /** Asserts that the adapter reported no lost connection to any of {@code remotes} after {@code since}. */
+    void assertNoConnectionLostToSince(java.util.Collection<Player> remotes, Mark since) throws Exception {
+        java.util.Set<Integer> ids = remotes.stream().map(Player::id).collect(java.util.stream.Collectors.toSet());
+        try {
+            AdapterEvent.PeerConnected lost = adapter.events.await(
+                    since.of(adapter),
+                    AdapterEvent.PeerConnected.class,
+                    event -> !event.connected() && ids.contains(event.remoteId()),
                     "lost connection",
                     Duration.ZERO);
             throw new AssertionError(login() + "'s adapter reported " + lost);
@@ -173,6 +194,7 @@ final class Player implements AutoCloseable {
         private final List<Map<String, Object>> iceServers = new ArrayList<>();
         private boolean withGame = true;
         private Duration launchAfter;
+        private NetworkLab.Site site;
 
         Builder(Lobby lobby, int id, String login) {
             this.lobby = lobby;
@@ -187,6 +209,13 @@ final class Player implements AutoCloseable {
             iceServers.addAll(other.iceServers);
             withGame = other.withGame;
             launchAfter = other.launchAfter;
+            site = other.site;
+        }
+
+        /** Runs adapter and game at {@code site} of the lobby's {@link NetworkLab} instead of on this machine. */
+        Builder at(NetworkLab.Site site) {
+            this.site = site;
+            return this;
         }
 
         /** Hands {@code coturn} to the adapter as its ICE server, like the client does with FAF's. */
@@ -248,7 +277,8 @@ final class Player implements AutoCloseable {
         Player start() throws Exception {
             Builder options = new Builder(this);
             Path logDir = lobby.logDirFor(login);
-            IceAdapterProcess adapter = IceAdapterProcess.start(id, login, lobby.gameId(), logDir, adapterOptions);
+            IceAdapterProcess adapter =
+                    IceAdapterProcess.start(id, login, lobby.gameId(), logDir, adapterOptions, site);
             Player player = new Player(lobby, options, logDir, adapter);
             lobby.started(player, List.copyOf(iceServers));
             if (withGame) {

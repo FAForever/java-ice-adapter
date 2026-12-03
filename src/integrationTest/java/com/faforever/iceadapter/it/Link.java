@@ -98,6 +98,46 @@ final class Link {
                 .isEqualTo(candidateType);
     }
 
+    /** The candidate types of the pair ICE selected, as {@code local}'s adapter reports them. */
+    record SelectedPair(String localType, String remoteType, String localAddress, String remoteAddress) {
+
+        boolean relayed() {
+            return localType.equals("relay") || remoteType.equals("relay");
+        }
+
+        /** Whether both ends are IPv6 addresses; the status gives them as {@code address:port/udp}. */
+        boolean ipv6() {
+            return isIpv6(localAddress) && isIpv6(remoteAddress);
+        }
+
+        private static boolean isIpv6(String transportAddress) {
+            return transportAddress.chars().filter(c -> c == ':').count() > 1;
+        }
+    }
+
+    /**
+     * The pair {@code local} is connected over, for links whose candidate types depend on the network rather than on
+     * the test. Asserts that there is exactly one connected peer, offered by the side the lobby told to.
+     */
+    SelectedPair selectedPair() throws Exception {
+        List<JsonNode> relays = relays();
+        assertThat(relays).as(this + ": relays").hasSize(1);
+        JsonNode ice = relays.getFirst().path("ice");
+        assertThat(ice.path("offerer").asBoolean()).as(this + ": offerer").isEqualTo(lobby.offers(local, remote));
+        assertThat(ice.path("connected").asBoolean()).as(this + ": connected").isTrue();
+        return new SelectedPair(
+                ice.path("loc_cand_type").asText(),
+                ice.path("rem_cand_type").asText(),
+                ice.path("loc_cand_addr").asText(),
+                ice.path("rem_cand_addr").asText());
+    }
+
+    /** Whether {@code local}'s adapter has a peer for {@code remote} and reports it connected, right now. */
+    boolean isUp() throws Exception {
+        return relays().stream()
+                .anyMatch(relay -> relay.path("ice").path("connected").asBoolean());
+    }
+
     private List<JsonNode> relays() throws Exception {
         List<JsonNode> toRemote = new ArrayList<>();
         local.relays().forEach(relay -> {

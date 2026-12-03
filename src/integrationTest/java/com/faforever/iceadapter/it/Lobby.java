@@ -3,8 +3,10 @@ package com.faforever.iceadapter.it;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -118,6 +120,17 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
         return coturn;
     }
 
+    /**
+     * A network lab for this test, torn down after every player. Skips the test outside the lab container; see
+     * {@link NetworkLab}.
+     */
+    NetworkLab networkLab() throws Exception {
+        NetworkLab.requireAvailable();
+        NetworkLab lab = NetworkLab.start(logDir);
+        resources.addFirst(lab);
+        return lab;
+    }
+
     /** {@code player} hosts the game. */
     void host(Player player) throws Exception {
         player.adapter().control.hostGame(MAP);
@@ -136,24 +149,60 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
 
     /** Like {@link #join(Player)}, waiting up to {@code timeout} for each link, e.g. for an offer to be repeated. */
     void join(Player joiner, Duration timeout) throws Exception {
+        joinAtOnce(List.of(joiner), timeout);
+    }
+
+    /**
+     * The server tells everyone what {@link #join(Player)} does, but nothing waits for the links, e.g. because a
+     * network is down and they cannot come up yet. {@code joiner} counts as in the game from now on.
+     */
+    void joinWithoutWaiting(Player joiner) throws Exception {
         Player host = members.getFirst();
         List<Player> others = members.stream()
                 .filter(other -> other != host && other.id() != joiner.id())
                 .toList();
-        Mark mark = mark();
-
         joiner.adapter().control.joinGame(host.login(), host.id());
         connectToPeer(host, joiner, true);
         for (Player other : others) {
             connectToPeer(other, joiner, false);
             connectToPeer(joiner, other, true);
         }
-
-        awaitUp(host, joiner, mark, timeout);
-        for (Player other : others) {
-            awaitUp(other, joiner, mark, timeout);
-        }
         members.add(joiner);
+    }
+
+    /**
+     * {@code joiners} join the game in this order without waiting for each other, as when a lobby fills within
+     * seconds: the server tells each one's adapter what {@link #join(Player)} does, counting the joiners before it
+     * as already in the game, and only then waits for all of those links to come up.
+     */
+    void joinAtOnce(List<Player> joiners, Duration timeout) throws Exception {
+        Player host = members.getFirst();
+        Mark mark = mark();
+        Map<Player, List<Player>> othersOf = new LinkedHashMap<>();
+        List<Player> inGame = new ArrayList<>(members);
+
+        for (Player joiner : joiners) {
+            List<Player> others = inGame.stream()
+                    .filter(other -> other != host && other.id() != joiner.id())
+                    .toList();
+            joiner.adapter().control.joinGame(host.login(), host.id());
+            connectToPeer(host, joiner, true);
+            for (Player other : others) {
+                connectToPeer(other, joiner, false);
+                connectToPeer(joiner, other, true);
+            }
+            othersOf.put(joiner, others);
+            inGame.add(joiner);
+        }
+
+        for (Map.Entry<Player, List<Player>> entry : othersOf.entrySet()) {
+            Player joiner = entry.getKey();
+            awaitUp(host, joiner, mark, timeout);
+            for (Player other : entry.getValue()) {
+                awaitUp(other, joiner, mark, timeout);
+            }
+        }
+        members.addAll(joiners);
     }
 
     /**
@@ -170,6 +219,19 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
         awaitUp(a, b, mark);
     }
 
+    /** Like {@link #reconnect(Player, Player)}, without waiting for the link, which may not be able to come up yet. */
+    void reconnectWithoutWaiting(Player a, Player b) throws Exception {
+        Player offerer = offers(a, b) ? a : b;
+        Player answerer = offerer == a ? b : a;
+        connectToPeer(answerer, offerer, false);
+        connectToPeer(offerer, answerer, true);
+    }
+
+    /** The players in the game now, host first, in the order they joined. */
+    List<Player> members() {
+        return List.copyOf(members);
+    }
+
     /**
      * {@code leaver} leaves: its client closes game and adapter, the server stops routing to it, and every remaining
      * client tells its adapter to disconnect from the leaver. Returns once each remaining adapter has dropped the leaver and its
@@ -179,9 +241,13 @@ final class Lobby implements BeforeEachCallback, AfterEachCallback {
         drop(leaver);
         leaver.close();
         for (Player remaining : members) {
+            // A link that is not up (e.g. still reconnecting after an outage) reports no loss when dropped.
+            boolean wasUp = remaining.link(leaver).isUp();
             Mark mark = mark();
             remaining.adapter().control.disconnectFromPeer(leaver.id());
-            remaining.link(leaver).awaitDown(mark);
+            if (wasUp) {
+                remaining.link(leaver).awaitDown(mark);
+            }
             // FA's lobby answers every DisconnectFromPeer with Disconnected and the id; the adapter forwards it.
             remaining.awaitFromGame(mark, new GpgNetMessage.Disconnected(leaver.id()));
             remaining.link(leaver).awaitGone();

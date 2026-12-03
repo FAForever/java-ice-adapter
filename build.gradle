@@ -223,11 +223,21 @@ def registerIntegrationTest = { String taskName, String taskDescription, Closure
     }
 }
 
-registerIntegrationTest("integrationTest", "Runs the adapter jar against faf-test-harness mock games.") { it.excludeTags("turn") }
+registerIntegrationTest("integrationTest", "Runs the adapter jar against faf-test-harness mock games.") { it.excludeTags("turn", "netlab") }
 
 // Needs Docker: starts a coturn container and forces all traffic through it. Kept apart from integrationTest
 // because Windows and macOS CI runners cannot run Linux containers.
 registerIntegrationTest("turnIntegrationTest", "Runs the adapter jar against a coturn TURN server in Docker.") { it.includeTags("turn") }
+
+// Needs root on Linux: players behind NAT, on slow and lossy links, built from network namespaces. Run it through
+// src/integrationTest/netlab/run.sh, which starts a privileged container; anywhere else the tests skip.
+registerIntegrationTest("netlabIntegrationTest", "Runs the adapter jar behind simulated NATs and impaired links.") { it.includeTags("netlab") }
+tasks.named("netlabIntegrationTest") {
+    // -Pit.<name>=<value> becomes the system property <name> in the tests, e.g. -Pit.netlab.realPing=true.
+    providers.gradlePropertiesPrefixedBy("it.").get().each { name, value ->
+        systemProperty(name.substring("it.".length()), value)
+    }
+}
 
 tasks.named("check") {
     dependsOn("spotlessCheck")

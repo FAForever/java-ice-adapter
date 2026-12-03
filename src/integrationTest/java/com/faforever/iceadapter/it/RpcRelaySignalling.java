@@ -1,5 +1,6 @@
 package com.faforever.iceadapter.it;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -81,9 +82,11 @@ final class RpcRelaySignalling implements Signalling {
          * player with none, or whose adapter died, are dropped, as the server drops them for a player who left.
          */
         void forward(AdapterEvent.IceMessage message) {
+            long sentAt = System.nanoTime();
+            Duration latency = faults.latency(from.id(), message.remoteId());
             executor.execute(() -> {
                 try {
-                    if (!faults.beforeDelivery(from.id(), message.remoteId())) {
+                    if (!faults.beforeDelivery(from.id(), message.remoteId(), sentAt, latency)) {
                         return;
                     }
                 } catch (InterruptedException e) {
