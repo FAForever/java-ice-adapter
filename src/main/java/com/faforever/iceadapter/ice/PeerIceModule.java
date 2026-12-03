@@ -46,6 +46,11 @@ public class PeerIceModule {
     private static boolean ALLOW_REFLEXIVE = true;
     private static boolean ALLOW_RELAY = true;
 
+    /** Whether the player chose relayed connections only ({@code --force-relay}). */
+    private static boolean isForceRelay() {
+        return !ALLOW_HOST && !ALLOW_REFLEXIVE;
+    }
+
     public static void setForceRelay(boolean forceRelay) {
         if (forceRelay) {
             ALLOW_HOST = false;
@@ -236,7 +241,9 @@ public class PeerIceModule {
                 component,
                 previousConnectivityAttempts < FORCE_SRFLX_COUNT && ALLOW_HOST,
                 previousConnectivityAttempts < FORCE_RELAY_COUNT && ALLOW_REFLEXIVE,
-                ALLOW_RELAY);
+                ALLOW_RELAY,
+                !isForceRelay(),
+                getLogPrefix() + " our candidates");
         log.debug(
                 "{} Sending own candidates to {}, offered candidates: {}",
                 getLogPrefix(),
@@ -342,7 +349,9 @@ public class PeerIceModule {
                                 mediaStream,
                                 previousConnectivityAttempts < FORCE_SRFLX_COUNT && ALLOW_HOST,
                                 previousConnectivityAttempts < FORCE_RELAY_COUNT && ALLOW_REFLEXIVE,
-                                ALLOW_RELAY);
+                                ALLOW_RELAY,
+                                !isForceRelay(),
+                                getLogPrefix() + " their candidates");
 
                         startIce();
                     },

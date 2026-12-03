@@ -3,8 +3,12 @@ package com.faforever.iceadapter.util;
 import com.faforever.iceadapter.ice.CandidatePacket;
 import com.faforever.iceadapter.ice.CandidatesMessage;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
+import lombok.extern.slf4j.Slf4j;
 import org.ice4j.Transport;
 import org.ice4j.TransportAddress;
 import org.ice4j.ice.Agent;
@@ -14,6 +18,7 @@ import org.ice4j.ice.IceMediaStream;
 import org.ice4j.ice.LocalCandidate;
 import org.ice4j.ice.RemoteCandidate;
 
+@Slf4j
 public class CandidateUtil {
 
     public static int candidateIDFactory = 0;
@@ -25,8 +30,19 @@ public class CandidateUtil {
             Component component,
             boolean allowHost,
             boolean allowReflexive,
-            boolean allowRelay) {
+            boolean allowRelay,
+            boolean mayFallBack,
+            String logContext) {
         final List<CandidatePacket> candidatePackets = new ArrayList<>();
+        Set<CandidateType> usableTypes = usableTypes(
+                component.getLocalCandidates().stream()
+                        .map(LocalCandidate::getType)
+                        .toList(),
+                allowHost,
+                allowReflexive,
+                allowRelay,
+                mayFallBack,
+                logContext);
 
         for (LocalCandidate localCandidate : component.getLocalCandidates()) {
             String relAddr = null;
@@ -49,7 +65,7 @@ public class CandidateUtil {
                     relAddr,
                     relPort);
 
-            if (isAllowedCandidate(allowHost, allowReflexive, allowRelay, localCandidate.getType())) {
+            if (usableTypes.contains(localCandidate.getType())) {
                 candidatePackets.add(candidatePacket);
             }
         }
@@ -66,7 +82,20 @@ public class CandidateUtil {
             IceMediaStream mediaStream,
             boolean allowHost,
             boolean allowReflexive,
-            boolean allowRelay) {
+            boolean allowRelay,
+            boolean mayFallBack,
+            String logContext) {
+        Set<CandidateType> usableTypes = usableTypes(
+                remoteCandidatesMessage.candidates().stream()
+                        .filter(packet -> isUsablePacket(packet, agent))
+                        .map(CandidatePacket::type)
+                        .toList(),
+                allowHost,
+                allowReflexive,
+                allowRelay,
+                mayFallBack,
+                logContext);
+
         // Set candidates
         mediaStream.setRemotePassword(remoteCandidatesMessage.password());
         mediaStream.setRemoteUfrag(remoteCandidatesMessage.ufrag());
@@ -74,9 +103,7 @@ public class CandidateUtil {
         remoteCandidatesMessage.candidates().stream()
                 .sorted() // just in case some ICE adapter implementation did not sort it yet
                 .forEach(remoteCandidatePacket -> {
-                    if (remoteCandidatePacket.generation() == agent.getGeneration()
-                            && remoteCandidatePacket.ip() != null
-                            && remoteCandidatePacket.port() > 0) {
+                    if (isUsablePacket(remoteCandidatePacket, agent)) {
 
                         TransportAddress mainAddress = new TransportAddress(
                                 remoteCandidatePacket.ip(),
@@ -102,11 +129,44 @@ public class CandidateUtil {
                                 remoteCandidatePacket.priority(),
                                 relatedCandidate);
 
-                        if (isAllowedCandidate(allowHost, allowReflexive, allowRelay, remoteCandidate.getType())) {
+                        if (usableTypes.contains(remoteCandidate.getType())) {
                             component.addRemoteCandidate(remoteCandidate);
                         }
                     }
                 });
+    }
+
+    private static boolean isUsablePacket(CandidatePacket packet, Agent agent) {
+        return packet.generation() == agent.getGeneration() && packet.ip() != null && packet.port() > 0;
+    }
+
+    /**
+     * The candidate types to offer or accept: those of {@code gathered} the reconnect escalation allows, or, if that
+     * leaves none and {@code mayFallBack}, all of them. An offer or answer without candidates can never connect, and
+     * after a failed attempt the escalation drops host candidates even where they are all a player has. Never falls
+     * back for {@code --force-relay}, which the player chose. On the accepting side the fallback goes by what the
+     * remote offered: if it has no relay, we accept its direct candidates again, which beats accepting nothing.
+     * {@code logContext} names the peer and side in the warning logged when falling back.
+     */
+    public static Set<CandidateType> usableTypes(
+            Collection<CandidateType> gathered,
+            boolean allowHost,
+            boolean allowReflexive,
+            boolean allowRelay,
+            boolean mayFallBack,
+            String logContext) {
+        Set<CandidateType> all = gathered.isEmpty() ? EnumSet.noneOf(CandidateType.class) : EnumSet.copyOf(gathered);
+        Set<CandidateType> allowed = EnumSet.noneOf(CandidateType.class);
+        for (CandidateType type : all) {
+            if (isAllowedCandidate(allowHost, allowReflexive, allowRelay, type)) {
+                allowed.add(type);
+            }
+        }
+        if (allowed.isEmpty() && !all.isEmpty() && mayFallBack) {
+            log.warn("{}: the reconnect escalation leaves none of {}; using them all", logContext, all);
+            return all;
+        }
+        return allowed;
     }
 
     private static boolean isAllowedCandidate(
