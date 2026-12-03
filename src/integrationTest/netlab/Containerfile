@@ -1,0 +1,7 @@
+# The network lab (NetworkLab and the netlab-tagged tests): a JDK, and the tools NetworkLab builds its internet with.
+# Built and started by run.sh in this directory.
+FROM docker.io/library/eclipse-temurin:25-jdk
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends iproute2 iptables socat coturn rsync procps iputils-ping \
+    && rm -rf /var/lib/apt/lists/*

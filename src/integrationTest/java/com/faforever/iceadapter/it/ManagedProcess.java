@@ -50,14 +50,36 @@ class ManagedProcess implements AutoCloseable {
     private long readPosition;
 
     ManagedProcess(String name, List<String> javaArgs, Map<String, String> env, Path logDir) throws IOException {
-        this.name = name;
-        this.flightRecorded = javaArgs.stream().anyMatch(arg -> arg.startsWith("-XX:StartFlightRecording"));
-        Files.createDirectories(logDir);
-        this.logFile = logDir.resolve(name + ".log");
+        this(name, List.of(), javaArgs, env, logDir);
+    }
 
-        List<String> command = new ArrayList<>();
+    /**
+     * Java with {@code javaArgs}, started through {@code launcher}, e.g. {@code ip netns exec <namespace>}; an empty
+     * launcher starts it directly.
+     */
+    ManagedProcess(String name, List<String> launcher, List<String> javaArgs, Map<String, String> env, Path logDir)
+            throws IOException {
+        this(name, env, logDir, javaCommand(launcher, javaArgs));
+    }
+
+    /** Any program, not only java, e.g. a helper of the network lab. */
+    static ManagedProcess command(String name, List<String> command, Map<String, String> env, Path logDir)
+            throws IOException {
+        return new ManagedProcess(name, env, logDir, command);
+    }
+
+    private static List<String> javaCommand(List<String> launcher, List<String> javaArgs) {
+        List<String> command = new ArrayList<>(launcher);
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
         command.addAll(javaArgs);
+        return command;
+    }
+
+    private ManagedProcess(String name, Map<String, String> env, Path logDir, List<String> command) throws IOException {
+        this.name = name;
+        this.flightRecorded = command.stream().anyMatch(arg -> arg.startsWith("-XX:StartFlightRecording"));
+        Files.createDirectories(logDir);
+        this.logFile = logDir.resolve(name + ".log");
 
         ProcessBuilder builder = new ProcessBuilder(command)
                 .directory(logDir.toFile())
@@ -172,6 +194,15 @@ class ManagedProcess implements AutoCloseable {
         }
     }
 
+    /** The number of threads the process runs now, from {@code /proc}; Linux only, -1 elsewhere. */
+    long threadCount() {
+        try (var tasks = Files.list(Path.of("/proc", Long.toString(process.pid()), "task"))) {
+            return tasks.count();
+        } catch (IOException e) {
+            return -1;
+        }
+    }
+
     /**
      * Runs jcmd with its output appended to {@code output} and returns {@code result} if jcmd wrote it, or else why
      * not. Both are checked: jcmd exits non-zero on a rejected argument, but zero when {@code JFR.dump} finds no
@@ -221,6 +252,29 @@ class ManagedProcess implements AutoCloseable {
      */
     private static String jcmdPath(Path path) {
         return '"' + path.toAbsolutePath().toString().replace('\\', '/') + '"';
+    }
+
+    /**
+     * Stops the process for {@code duration} without killing it ({@code SIGSTOP}, then {@code SIGCONT}), as a system
+     * that stalls under load, a long GC pause or a laptop's lid would: its threads and timers do not run, sockets
+     * keep their buffers. Blocks for {@code duration}.
+     */
+    void freeze(Duration duration) throws IOException, InterruptedException {
+        signal("-STOP");
+        try {
+            Thread.sleep(duration.toMillis());
+        } finally {
+            signal("-CONT");
+        }
+    }
+
+    private void signal(String signal) throws IOException, InterruptedException {
+        Process kill = new ProcessBuilder("kill", signal, Long.toString(process.pid()))
+                .redirectErrorStream(true)
+                .start();
+        if (!kill.waitFor(10, TimeUnit.SECONDS) || kill.exitValue() != 0) {
+            throw new IOException("kill " + signal + " " + process.pid() + " failed");
+        }
     }
 
     boolean isAlive() {

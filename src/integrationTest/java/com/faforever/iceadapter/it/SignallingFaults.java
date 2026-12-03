@@ -26,6 +26,7 @@ final class SignallingFaults {
 
     private final Map<List<Integer>, Deque<Fault>> pending = new HashMap<>();
     private final Map<List<Integer>, Integer> sent = new HashMap<>();
+    private final Map<List<Integer>, Duration> latencies = new HashMap<>();
 
     /** Loses the next {@code count} messages {@code from} sends to {@code to}. */
     synchronized void dropNext(Player from, Player to, int count) {
@@ -39,6 +40,21 @@ final class SignallingFaults {
         rules(from.id(), to.id()).add(new Fault.Delay(by));
     }
 
+    /**
+     * From now on, every message {@code from} sends to {@code to} arrives {@code latency} after it was sent, as
+     * through a slow lobby server: a constant delay, not a queue, so messages sent close together arrive close
+     * together. Applies on top of the one-off rules above.
+     */
+    synchronized void latency(Player from, Player to, Duration latency) {
+        latencies.put(List.of(from.id(), to.id()), latency);
+    }
+
+    /** Like {@link #latency(Player, Player, Duration)}, both ways between {@code a} and {@code b}. */
+    void latencyBetween(Player a, Player b, Duration latency) {
+        latency(a, b, latency);
+        latency(b, a, latency);
+    }
+
     /** How many messages {@code from}'s adapter has sent to {@code to}, delivered or not. */
     synchronized int sent(Player from, Player to) {
         return sent.getOrDefault(List.of(from.id(), to.id()), 0);
@@ -49,10 +65,24 @@ final class SignallingFaults {
      * a delay, and returns whether to deliver it.
      */
     boolean beforeDelivery(int fromId, int toId) throws InterruptedException {
+        return beforeDelivery(fromId, toId, System.nanoTime());
+    }
+
+    /**
+     * Like {@link #beforeDelivery(int, int)} for a message the adapter sent at {@code sentAt} ({@link
+     * System#nanoTime()}).
+     */
+    boolean beforeDelivery(int fromId, int toId, long sentAt) throws InterruptedException {
         Fault fault;
+        Duration latency;
         synchronized (this) {
             sent.merge(List.of(fromId, toId), 1, Integer::sum);
             fault = rules(fromId, toId).poll();
+            latency = latencies.getOrDefault(List.of(fromId, toId), Duration.ZERO);
+        }
+        long wait = sentAt + latency.toNanos() - System.nanoTime();
+        if (wait > 0) {
+            Thread.sleep(wait / 1_000_000, (int) (wait % 1_000_000));
         }
         return switch (fault) {
             case null -> true;

@@ -37,7 +37,11 @@ final class MockGameProcess implements AutoCloseable {
         logDir = logDir.toAbsolutePath();
         return new MockGameProcess(new ManagedProcess(
                 name,
+                // In the adapter's namespace: the game reaches it over loopback.
+                IceAdapterProcess.launcher(adapter.site),
                 List.of(
+                        // A stand-in for the game: a small heap keeps 16 of them next to 16 adapters in one VM.
+                        "-Xmx128m",
                         "-jar",
                         IntegrationTestSupport.mockGameJar().toString(),
                         "--gpgnet-port=" + adapter.gpgNetPort,

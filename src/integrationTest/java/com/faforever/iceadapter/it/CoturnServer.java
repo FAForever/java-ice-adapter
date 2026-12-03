@@ -28,7 +28,7 @@ import javax.crypto.spec.SecretKeySpec;
  */
 final class CoturnServer implements AutoCloseable {
 
-    private static final String SECRET = "integration-test-secret";
+    static final String SECRET = "integration-test-secret";
 
     /**
      * {@code host:port} of an already running coturn using {@link #SECRET}. Lets the whole test run inside a
@@ -183,6 +183,11 @@ final class CoturnServer implements AutoCloseable {
 
     /** The ICE server entry as the client passes it to {@code setIceServers}. */
     Map<String, Object> iceServer() throws Exception {
+        return iceServer(host, port);
+    }
+
+    /** The ICE server entry for a coturn at {@code host:port} that uses {@link #SECRET}. */
+    static Map<String, Object> iceServer(String host, int port) throws Exception {
         String username = (System.currentTimeMillis() / 1000 + 3600) + ":integration-test";
         Mac mac = Mac.getInstance("HmacSHA1");
         mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA1"));

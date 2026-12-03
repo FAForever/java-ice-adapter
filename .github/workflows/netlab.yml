@@ -1,0 +1,77 @@
+# The network lab: players behind simulated NATs and on impaired links, built from network namespaces in a privileged
+# container (src/integrationTest/netlab/run.sh). Too slow for every push, so it runs on demand only: from the Actions
+# tab, or on a pull request carrying the label "netlab" (again on every push to it while the label is on).
+# Each job is one slice of the lab and must finish within 15 minutes; a slice that outgrows that gets split.
+
+name: Network lab
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [ labeled, synchronize ]
+
+jobs:
+  netlab:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'netlab')
+    name: netlab (${{ matrix.slice }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - slice: nat-traversal
+            tests: --tests com.faforever.iceadapter.it.NatTraversalIT
+          - slice: network-changes
+            tests: --tests com.faforever.iceadapter.it.NetworkChangeIT
+          - slice: degraded-links
+            tests: --tests com.faforever.iceadapter.it.DegradedLinkIT
+          - slice: turn-latency
+            tests: >-
+              --tests com.faforever.iceadapter.it.TurnLatencyFilterIT
+              --tests com.faforever.iceadapter.it.IcmpBlockedIT
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      ICE_IT_CONTAINER_CLI: docker
+      # A directory instead of a named volume, so actions/cache can keep Gradle's downloads between runs.
+      NETLAB_GRADLE_VOLUME: ${{ github.workspace }}/.netlab-gradle
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Cache the mock-game jar
+        # run.sh hands a restored copy to the container, which then does not download it.
+        uses: actions/cache@v6
+        with:
+          path: build/test-harness
+          key: mock-game-${{ hashFiles('gradle.properties') }}
+      - name: Cache Gradle inside the lab
+        uses: actions/cache@v6
+        with:
+          path: .netlab-gradle
+          key: netlab-gradle-${{ hashFiles('build.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: netlab-gradle-
+      - name: Load netem
+        # The container cannot load kernel modules; the runner's kernel keeps netem in the extra modules.
+        run: |
+          sudo modprobe sch_netem || {
+            sudo apt-get update
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe sch_netem
+          }
+      - name: Run the lab
+        run: src/integrationTest/netlab/run.sh --stacktrace ${{ matrix.tests }}
+      - name: Hand Gradle's cache back to the runner user
+        # The container writes it as root; the cache step saves it after the job.
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" .netlab-gradle || true
+      - name: Upload logs and test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: netlab-logs-${{ matrix.slice }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: build/netlab
