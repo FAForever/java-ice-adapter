@@ -49,6 +49,8 @@ jobs:
           path: build/test-harness
           key: mock-game-${{ hashFiles('gradle.properties') }}
       - name: Run integration tests
+        # Below the job's limit, so a hanging run still leaves time to upload its logs.
+        timeout-minutes: 15
         run: ./gradlew --stacktrace -PjavafxClasspath=compileOnly integrationTest
       - name: Upload failed test runs
         # The *FailureReport task gathers them, and lists them in the job summary.
@@ -100,6 +102,8 @@ jobs:
       - name: Pull coturn image
         run: docker pull coturn/coturn:4.6.2
       - name: Run TURN integration tests
+        # Below the job's limit, so a hanging run still leaves time to upload its logs.
+        timeout-minutes: 15
         run: ./gradlew --stacktrace -PjavafxClasspath=compileOnly turnIntegrationTest
       - name: Upload failed test runs
         # The *FailureReport task gathers them, and lists them in the job summary.
