@@ -154,17 +154,19 @@ public class DebugWindow extends Application implements Debugger {
         runOnUIThread(() -> {
             controller.gpgnetServerStatus.setText(
                     "GPGNetClient: %s".formatted(GPGNetServer.isConnected() ? "connected" : "-"));
-            gameStateChanged();
+            showGameState(GPGNetServer.getGameState().map(GameState::getName).orElse("-"));
         });
     }
 
     @Override
-    public void gameStateChanged() {
-        runOnUIThread(() -> {
-            controller.gameState.setText(String.format(
-                    "GameState: %s",
-                    GPGNetServer.getGameState().map(GameState::getName).orElse("-")));
-        });
+    public void gameStateChanged(GameState gameState) {
+        // Show the current client's state, not the reported one: a replaced client may still report its last state.
+        runOnUIThread(() -> showGameState(
+                GPGNetServer.getGameState().map(GameState::getName).orElse("-")));
+    }
+
+    private void showGameState(String gameState) {
+        controller.gameState.setText(String.format("GameState: %s", gameState));
     }
 
     @Override

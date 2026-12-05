@@ -2,6 +2,7 @@ package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.gpgnet.GPGNetServer;
+import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.Peer;
 import com.faforever.iceadapter.ice.PeerConnectivityCheckerModule;
 import com.faforever.iceadapter.rpc.JsonRpcConnection;
@@ -333,18 +334,11 @@ public class TelemetryDebugger implements Debugger, AutoCloseable {
     }
 
     /**
-     * Sends an {@link UpdateGameState} carrying the latest GPGNet game state.
-     *
-     * @throws IllegalStateException if {@link GPGNetServer#getGameState()} is empty - the contract
-     *                               of this hook is that it is invoked on a state transition, so
-     *                               an absent state would indicate a programming error upstream.
+     * Sends an {@link UpdateGameState} carrying the game state FA just reported.
      */
     @Override
-    public void gameStateChanged() {
-        sendMessage(new UpdateGameState(
-                UUID.randomUUID(),
-                GPGNetServer.getGameState()
-                        .orElseThrow(() -> new IllegalStateException("gameState must not change to null"))));
+    public void gameStateChanged(GameState gameState) {
+        sendMessage(new UpdateGameState(UUID.randomUUID(), gameState));
     }
 
     /**

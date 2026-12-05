@@ -1,5 +1,6 @@
 package com.faforever.iceadapter.debug;
 
+import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.Peer;
 import com.faforever.iceadapter.rpc.JsonRpcConnection;
 import com.faforever.iceadapter.telemetry.CoturnServer;
@@ -7,7 +8,14 @@ import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import lombok.extern.slf4j.Slf4j;
 
+/**
+ * Passes every event on to all registered debuggers. A debugger that throws is logged and skipped: diagnostics must
+ * neither starve the other debuggers nor break the adapter code that reported the event.
+ */
+@Slf4j
 public class DebugFacade implements Debugger {
     private final List<Debugger> debuggers = new CopyOnWriteArrayList<>();
 
@@ -21,51 +29,64 @@ public class DebugFacade implements Debugger {
 
     @Override
     public void startupComplete() {
-        debuggers.forEach(Debugger::startupComplete);
+        forEach(Debugger::startupComplete);
     }
 
     @Override
     public void rpcStarted(CompletableFuture<JsonRpcConnection> peerFuture) {
-        debuggers.forEach(d -> d.rpcStarted(peerFuture));
+        forEach(d -> d.rpcStarted(peerFuture));
     }
 
     @Override
     public void gpgnetStarted() {
-        debuggers.forEach(Debugger::gpgnetStarted);
+        forEach(Debugger::gpgnetStarted);
     }
 
     @Override
     public void gpgnetConnectedDisconnected() {
-        debuggers.forEach(Debugger::gpgnetConnectedDisconnected);
+        forEach(Debugger::gpgnetConnectedDisconnected);
     }
 
     @Override
-    public void gameStateChanged() {
-        debuggers.forEach(Debugger::gameStateChanged);
+    public void gameStateChanged(GameState gameState) {
+        forEach(d -> d.gameStateChanged(gameState));
     }
 
     @Override
     public void connectToPeer(int id, String login, boolean localOffer) {
-        debuggers.forEach(d -> d.connectToPeer(id, login, localOffer));
+        forEach(d -> d.connectToPeer(id, login, localOffer));
     }
 
     @Override
     public void disconnectFromPeer(int id) {
-        debuggers.forEach(d -> d.disconnectFromPeer(id));
+        forEach(d -> d.disconnectFromPeer(id));
     }
 
     @Override
     public void peerStateChanged(Peer peer) {
-        debuggers.forEach(d -> d.peerStateChanged(peer));
+        forEach(d -> d.peerStateChanged(peer));
     }
 
     @Override
     public void peerConnectivityUpdate(Peer peer) {
-        debuggers.forEach(d -> d.peerConnectivityUpdate(peer));
+        forEach(d -> d.peerConnectivityUpdate(peer));
     }
 
     @Override
     public void updateCoturnList(Collection<CoturnServer> servers) {
-        debuggers.forEach(d -> d.updateCoturnList(servers));
+        forEach(d -> d.updateCoturnList(servers));
+    }
+
+    private void forEach(Consumer<Debugger> event) {
+        for (Debugger debugger : debuggers) {
+            try {
+                event.accept(debugger);
+            } catch (RuntimeException e) {
+                log.error(
+                        "Debugger {} failed to handle an event",
+                        debugger.getClass().getSimpleName(),
+                        e);
+            }
+        }
     }
 }
