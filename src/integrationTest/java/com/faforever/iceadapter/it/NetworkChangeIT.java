@@ -1,5 +1,7 @@
 package com.faforever.iceadapter.it;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.faforever.iceadapter.it.NetworkLab.Nat;
 import com.faforever.iceadapter.it.NetworkLab.Site;
 import java.time.Duration;
@@ -21,6 +23,9 @@ class NetworkChangeIT {
 
     @RegisterExtension
     final Lobby lobby = new Lobby(4733);
+
+    /** Several reconnect attempts long: each waits up to the answer timeout and the echo timeout. */
+    private static final Duration LONG_OUTAGE = Duration.ofSeconds(60);
 
     private final LabPair pair = new LabPair(lobby);
 
@@ -81,6 +86,27 @@ class NetworkChangeIT {
         alice.restore();
 
         pair.awaitReconnected(players, beforeOutage);
+        assertReconnectedWithEveryCandidateType(players);
+    }
+
+    /**
+     * An outage long enough for several reconnects to fail while the line is down, as when a router restarts. Each
+     * failed attempt gathers host candidates only; none of them may cost the attempt after the outage its direct
+     * candidates.
+     */
+    @Test
+    void longOutageIsRecoveredOverADirectPair() throws Exception {
+        NetworkLab lab = lobby.networkLab();
+        Site alice = lab.site("alice", Nat.HOME_ROUTER);
+        List<Player> players = pair.connect(lab, alice, lab.site("bob", Nat.HOME_ROUTER));
+
+        Mark beforeOutage = lobby.mark();
+        alice.cut();
+        Thread.sleep(LONG_OUTAGE.toMillis());
+        alice.restore();
+
+        pair.awaitReconnected(players, beforeOutage);
+        assertReconnectedWithEveryCandidateType(players);
     }
 
     @Test
@@ -119,5 +145,28 @@ class NetworkChangeIT {
         bob.changeLocalAddress();
 
         pair.awaitReconnected(players, changed);
+    }
+
+    /**
+     * After a reconnect both adapters offered every kind of candidate again, and the pair is direct: a hiccup must not
+     * leave the match on TURN.
+     */
+    private static void assertReconnectedWithEveryCandidateType(List<Player> players) throws Exception {
+        for (Player player : players) {
+            assertThat(lastOfferedCandidates(player))
+                    .as(player.login() + "'s candidates in the reconnect")
+                    .contains("host", "srflx", "relay");
+        }
+        assertThat(players.get(0).link(players.get(1)).selectedPair().relayed())
+                .as("relayed after the reconnect")
+                .isFalse();
+    }
+
+    /** The candidate types {@code player}'s adapter last sent, offer or answer: {@code host(udp), srflx(udp), ...}. */
+    private static String lastOfferedCandidates(Player player) throws Exception {
+        return player.adapter()
+                .process
+                .awaitLine("Sending own candidates to \\d+, offered candidates: (.*)$", Lobby.TIMEOUT)
+                .group(1);
     }
 }

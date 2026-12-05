@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.SocketException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -65,10 +64,6 @@ public class PeerIceModule {
 
     private static final int MINIMUM_PORT =
             6112; // PORT (range +1000) to be used by ICE for communicating, each peer needs a seperate port
-    private static final long FORCE_SRFLX_RELAY_INTERVAL =
-            2 * 60 * 1000; // 2 mins, the interval in which multiple connects have to happen to force srflx/relay
-    private static final int FORCE_SRFLX_COUNT = 1;
-    private static final int FORCE_RELAY_COUNT = 2;
 
     // How long the offerer waits for an answer: the first wait, and the longest any wait gets. The answer takes the
     // signalling round trip through the lobby server plus the answerer's gathering, so a slow server or a far-away
@@ -100,7 +95,6 @@ public class PeerIceModule {
     private final PeerConnectivityCheckerModule connectivityChecker = new PeerConnectivityCheckerModule(this);
 
     // A list of the timestamps of initiated connectivity attempts, used to detect if relay/srflx should be forced
-    private final List<Long> connectivityAttemptTimes = new ArrayList<>();
     // How often have we been waiting for a response to local candidates/offer
     private final AtomicInteger awaitingCandidatesEventId = new AtomicInteger(0);
     // How long the next offer waits for its answer, see answerTimeoutMillis: up one each time a wait expires, and set
@@ -246,14 +240,15 @@ public class PeerIceModule {
             applySocketBuffers(candidate.getDatagramSocket());
         }
 
-        long previousConnectivityAttempts = getConnectivityAttempsInThePast(FORCE_SRFLX_RELAY_INTERVAL);
+        // Every attempt offers every kind of candidate: ICE prefers a direct pair and falls back to TURN only when
+        // none works. Dropping kinds after a reconnect would leave a match on TURN after one hiccup.
         CandidatesMessage localCandidatesMessage = CandidateUtil.packCandidates(
                 IceAdapter.getId(),
                 peer.getRemoteId(),
                 agent,
                 component,
-                previousConnectivityAttempts < FORCE_SRFLX_COUNT && ALLOW_HOST,
-                previousConnectivityAttempts < FORCE_RELAY_COUNT && ALLOW_REFLEXIVE,
+                ALLOW_HOST,
+                ALLOW_REFLEXIVE,
                 ALLOW_RELAY,
                 !isForceRelay(),
                 getLogPrefix() + " our candidates");
@@ -381,14 +376,13 @@ public class PeerIceModule {
 
                         setState(CHECKING);
 
-                        long previousConnectivityAttempts = getConnectivityAttempsInThePast(FORCE_SRFLX_RELAY_INTERVAL);
                         CandidateUtil.unpackCandidates(
                                 remoteCandidatesMessage,
                                 agent,
                                 component,
                                 mediaStream,
-                                previousConnectivityAttempts < FORCE_SRFLX_COUNT && ALLOW_HOST,
-                                previousConnectivityAttempts < FORCE_RELAY_COUNT && ALLOW_REFLEXIVE,
+                                ALLOW_HOST,
+                                ALLOW_REFLEXIVE,
                                 ALLOW_RELAY,
                                 !isForceRelay(),
                                 getLogPrefix() + " their candidates");
@@ -403,8 +397,6 @@ public class PeerIceModule {
      * Runs the actual connectivity establishment, candidates have been exchanged and need to be checked
      */
     private void startIce() {
-        connectivityAttemptTimes.addFirst(System.currentTimeMillis());
-
         log.debug("{} Starting ICE for peer {}", getLogPrefix(), peer.getRemoteId());
         agent.startConnectivityEstablishment();
 
@@ -709,14 +701,6 @@ public class PeerIceModule {
         }
 
         debug().peerStateChanged(this.peer);
-    }
-
-    public long getConnectivityAttempsInThePast(final long millis) {
-        // copy list to avoid concurrency issues
-        return new ArrayList<>(connectivityAttemptTimes)
-                .stream()
-                        .filter(time -> time > (System.currentTimeMillis() - millis))
-                        .count();
     }
 
     public String getLogPrefix() {
