@@ -102,9 +102,14 @@ public class GPGNetServer implements AutoCloseable {
                 log.error("Could not create GPGNet output steam to FA", e);
             }
             listenerThread = Thread.ofVirtual().unstarted(this::listenerThread);
+        }
 
-            rpcService.onConnectionStateChanged("Connected");
-            log.info("GPGNetClient has connected");
+        /**
+         * Starts reading messages from FA. Call only once this client is {@link GPGNetServer#currentClient}, so the
+         * first message already finds it there.
+         */
+        private void start() {
+            listenerThread.start();
         }
 
         /**
@@ -128,7 +133,7 @@ public class GPGNetServer implements AutoCloseable {
                         lobbyFuture.complete(this);
                     }
 
-                    debug().gameStateChanged();
+                    debug().gameStateChanged(gameState);
                 }
                 case "GameEnded" -> {
                     if (IceAdapter.getGameSession() != null) {
@@ -162,7 +167,7 @@ public class GPGNetServer implements AutoCloseable {
                             Arrays.stream(args).map(Object::toString).collect(Collectors.joining(" ")));
                 } catch (IOException e) {
                     log.error("Error while communicating with FA (output), assuming shutdown", e);
-                    GPGNetServer.this.onGpgnetConnectionLost();
+                    GPGNetServer.this.onGpgnetConnectionLost(this);
                 }
             });
         }
@@ -172,27 +177,25 @@ public class GPGNetServer implements AutoCloseable {
          */
         private void listenerThread() {
             log.debug("Listening for GPG messages");
-            boolean triggerActive =
-                    false; // Prevents a race condition between this thread and the thread that has created this object
-            // and is now going to set GPGNetServer.currentClient
             try (var inputStream = socket.getInputStream();
                     var gpgnetIn = new FaDataInputStream(inputStream)) {
-                while (!Thread.currentThread().isInterrupted()
-                        && (!triggerActive || currentClient == this)
-                        && !stopping) {
+                while (!Thread.currentThread().isInterrupted() && currentClient == this && !stopping) {
                     String command = gpgnetIn.readString();
                     List<Object> args = gpgnetIn.readChunks();
 
                     processGpgnetMessage(command, args);
-
-                    if (!triggerActive && currentClient != null) {
-                        triggerActive =
-                                true; // From now on we will check GPGNetServer.currentClient to see if we should stop
-                    }
                 }
             } catch (IOException e) {
-                log.error("Error while communicating with FA (input), assuming shutdown", e);
-                GPGNetServer.this.onGpgnetConnectionLost();
+                if (stopping) {
+                    log.debug("GPGNet input closed after this client was closed", e);
+                } else {
+                    log.error("Error while communicating with FA (input), assuming shutdown", e);
+                }
+                GPGNetServer.this.onGpgnetConnectionLost(this);
+            } catch (RuntimeException e) {
+                // Without this the reader would end silently and leave FA connected but never read again.
+                log.error("Unexpected error while processing a GPGNet message from FA, dropping the connection", e);
+                GPGNetServer.this.onGpgnetConnectionLost(this);
             }
             log.debug("No longer listening for GPGPNET from FA");
         }
@@ -215,24 +218,28 @@ public class GPGNetServer implements AutoCloseable {
      * To be called on encountering an error during the communication with the game instance
      * or on receiving an incoming connection request while still connected to a different instance.
      * THIS TRIGGERS A DISCONNECT FROM ALL PEERS AND AN ICE SHUTDOWN.
+     *
+     * @param client the client whose connection was lost. Nothing happens unless it is still the current one, so a
+     *               replaced client's reader, ending because its socket was closed, does not drop its successor.
      */
-    private void onGpgnetConnectionLost() {
-        log.info("GPGNet connection lost");
+    private void onGpgnetConnectionLost(GPGNetClient client) {
         LockUtil.executeWithLock(lockSocket, () -> {
-            if (currentClient != null) {
-                currentClient.close();
-                currentClient = null;
-
-                if (clientFuture.isDone()) {
-                    clientFuture = new CompletableFuture<>();
-                }
-
-                rpcService.onConnectionStateChanged("Disconnected");
-
-                IceAdapter.onFAShutdown();
+            if (client == null || currentClient != client) {
+                return;
             }
+            log.info("GPGNet connection lost");
+            client.close();
+            currentClient = null;
+
+            if (clientFuture.isDone()) {
+                clientFuture = new CompletableFuture<>();
+            }
+
+            rpcService.onConnectionStateChanged("Disconnected");
+
+            IceAdapter.onFAShutdown();
+            debug().gpgnetConnectedDisconnected();
         });
-        debug().gpgnetConnectedDisconnected();
     }
 
     /**
@@ -248,14 +255,18 @@ public class GPGNetServer implements AutoCloseable {
 
                 LockUtil.executeWithLock(lockSocket, () -> {
                     if (currentClient != null) {
-                        onGpgnetConnectionLost();
+                        onGpgnetConnectionLost(currentClient);
                     }
 
-                    currentClient = new GPGNetClient(socket);
-                    currentClient.listenerThread.start();
-                    clientFuture.complete(currentClient);
-
+                    GPGNetClient client = new GPGNetClient(socket);
+                    currentClient = client;
+                    log.info("GPGNetClient has connected");
+                    rpcService.onConnectionStateChanged("Connected");
+                    clientFuture.complete(client);
                     debug().gpgnetConnectedDisconnected();
+
+                    // Last, so everything above sees the client before its first message is processed.
+                    client.start();
                 });
             } catch (SocketException e) {
                 log.error("Game thread socket crashed", e);
