@@ -1,5 +1,6 @@
 package com.faforever.iceadapter.debug;
 
+import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.gpgnet.GameState;
@@ -110,10 +111,11 @@ public class DebugWindow extends Application implements Debugger {
     public void initStaticVariables() {
         runOnUIThread(() -> {
             controller.versionLabel.setText("Version: %s".formatted(IceAdapter.getVersion()));
-            controller.userLabel.setText("User: %s(%d)".formatted(IceAdapter.getLogin(), IceAdapter.getId()));
-            controller.rpcPortLabel.setText("RPC_PORT: %d".formatted(Debug.RPC_PORT));
-            controller.gpgnetPortLabel.setText("GPGNET_PORT: %d".formatted(GPGNetServer.getGpgnetPort()));
-            controller.lobbyPortLabel.setText("LOBBY_PORT: %d".formatted(GPGNetServer.getLobbyPort()));
+            AdapterConfig config = Debug.config();
+            controller.userLabel.setText("User: %s(%d)".formatted(config.login(), config.id()));
+            controller.rpcPortLabel.setText("RPC_PORT: %d".formatted(config.rpcPort()));
+            controller.gpgnetPortLabel.setText("GPGNET_PORT: %d".formatted(config.gpgnetPort()));
+            controller.lobbyPortLabel.setText("LOBBY_PORT: %d".formatted(config.lobbyPort()));
         });
     }
 

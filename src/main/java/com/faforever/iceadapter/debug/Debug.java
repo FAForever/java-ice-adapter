@@ -1,5 +1,6 @@
 package com.faforever.iceadapter.debug;
 
+import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.IceAdapter;
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.CompletableFuture;
@@ -16,7 +17,10 @@ public class Debug {
     public static boolean ENABLE_INFO_WINDOW = false;
     public static int DELAY_UI_MS = 0; // delays the launch of the user interface by X ms
 
-    public static int RPC_PORT;
+    /**
+     * The adapter's settings, for the windows: JavaFX creates them itself, so they cannot be handed the settings.
+     */
+    private static volatile AdapterConfig config;
 
     private static TelemetryDebugger telemetryDebugger;
 
@@ -30,9 +34,10 @@ public class Debug {
         debugFacade.remove(debugger);
     }
 
-    public static void init() {
+    public static void init(AdapterConfig config) {
+        Debug.config = config;
         telemetryDebugger =
-                new TelemetryDebugger(IceAdapter.getTelemetryServer(), IceAdapter.getGameId(), IceAdapter.getId());
+                new TelemetryDebugger(config.telemetryServer(), config.gameId(), config.id(), config.login());
 
         // Debugger window is started and set to debugFuture when either window is requested as the info window can be
         // used to open the debug window
@@ -91,6 +96,10 @@ public class Debug {
             telemetryDebugger.close();
             telemetryDebugger = null;
         }
+    }
+
+    public static AdapterConfig config() {
+        return config;
     }
 
     public static Debugger debug() {

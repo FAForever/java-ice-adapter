@@ -1,7 +1,7 @@
 package com.faforever.iceadapter.ice;
 
+import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.IceAdapter;
-import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.util.LockUtil;
 import java.io.IOException;
 import java.net.*;
@@ -26,6 +26,7 @@ public class Peer {
     }
 
     private final GameSession gameSession;
+    private final AdapterConfig config;
 
     private final int remoteId;
     private final String remoteLogin;
@@ -41,6 +42,7 @@ public class Peer {
 
     public Peer(GameSession gameSession, int remoteId, String remoteLogin, boolean localOffer, int preferredPort) {
         this.gameSession = gameSession;
+        this.config = gameSession.getConfig();
         this.remoteId = remoteId;
         this.remoteLogin = remoteLogin;
         this.localOffer = localOffer;
@@ -89,8 +91,7 @@ public class Peer {
     void onIceDataReceived(byte[] data, int offset, int length) {
         LockUtil.executeWithLock(lockSocketSend, () -> {
             try {
-                DatagramPacket packet =
-                        new DatagramPacket(data, offset, length, LOOPBACK_ADDRESS, GPGNetServer.getLobbyPort());
+                DatagramPacket packet = new DatagramPacket(data, offset, length, LOOPBACK_ADDRESS, config.lobbyPort());
                 faSocket.send(packet);
                 traffic.writtenToGame(packet.getPort());
             } catch (UnknownHostException e) {

@@ -119,7 +119,7 @@ public class PeerIceModule {
      */
     private void setState(IceState newState) {
         this.iceState = newState;
-        rpcService.onIceConnectionStateChanged(IceAdapter.getId(), peer.getRemoteId(), iceState.getMessage());
+        rpcService.onIceConnectionStateChanged(peer.getConfig().id(), peer.getRemoteId(), iceState.getMessage());
         debug().peerStateChanged(this.peer);
     }
 
@@ -243,7 +243,7 @@ public class PeerIceModule {
         // Every attempt offers every kind of candidate: ICE prefers a direct pair and falls back to TURN only when
         // none works. Dropping kinds after a reconnect would leave a match on TURN after one hiccup.
         CandidatesMessage localCandidatesMessage = CandidateUtil.packCandidates(
-                IceAdapter.getId(),
+                peer.getConfig().id(),
                 peer.getRemoteId(),
                 agent,
                 component,
@@ -310,13 +310,13 @@ public class PeerIceModule {
 
     private List<IceServer> getViableIceServers() {
         List<IceServer> allIceServers = GameSession.getIceServers();
-        if (IceAdapter.getPingCount() <= 0 || allIceServers.isEmpty()) {
+        if (peer.getConfig().pingCount() <= 0 || allIceServers.isEmpty()) {
             return allIceServers;
         }
 
         // TURN servers with acceptable latency, or all TURN servers if none is fast enough
         TurnServerSelection.Selection selection =
-                TurnServerSelection.forGathering(allIceServers, IceAdapter.getAcceptableLatency());
+                TurnServerSelection.forGathering(allIceServers, peer.getConfig().acceptableLatency());
         log.info(
                 selection.onlyAcceptable()
                         ? "Using TURN servers with acceptable latency: {}"
@@ -437,7 +437,7 @@ public class PeerIceModule {
         // We are connected
         connected = true;
         peer.getTraffic().iceConnected();
-        rpcService.onConnected(IceAdapter.getId(), peer.getRemoteId(), true);
+        rpcService.onConnected(peer.getConfig().id(), peer.getRemoteId(), true);
         setState(CONNECTED);
 
         if (component.getSelectedPair() != null && component.getSelectedPair().getLocalCandidate() != null) {
@@ -684,7 +684,7 @@ public class PeerIceModule {
 
         if (connected) {
             connected = false;
-            rpcService.onConnected(IceAdapter.getId(), peer.getRemoteId(), false);
+            rpcService.onConnected(peer.getConfig().id(), peer.getRemoteId(), false);
         }
         dataSocket = null;
         dataTarget = null;

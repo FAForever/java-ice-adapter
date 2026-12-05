@@ -124,7 +124,7 @@ public class PeerConnectivityCheckerModule {
             debug().peerConnectivityUpdate(peer);
 
             try {
-                Thread.sleep(IceAdapter.getEchoIntervalMs());
+                Thread.sleep(ice.getPeer().getConfig().echoIntervalMs());
             } catch (InterruptedException e) {
                 log.warn(
                         "{} (sleeping checkerThread) was interrupted",
@@ -132,7 +132,7 @@ public class PeerConnectivityCheckerModule {
                 return;
             }
 
-            int timeoutMs = IceAdapter.getEchoTimeoutMs();
+            int timeoutMs = ice.getPeer().getConfig().echoTimeoutMs();
             if (System.currentTimeMillis() - lastPacketReceived > timeoutMs) {
                 log.warn(
                         "Didn't receive any answer to echo requests for the past {}ms from {}, aborting connection",
