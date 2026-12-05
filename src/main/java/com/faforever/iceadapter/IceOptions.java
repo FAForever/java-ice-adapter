@@ -97,6 +97,12 @@ public class IceOptions {
     private String apiRoot;
 
     @Option(
+            names = "--all-network-adapters",
+            description = "gather candidates on every network adapter, including those of virtual machines, containers"
+                    + " and Bluetooth, which are skipped by default")
+    private boolean allNetworkAdapters;
+
+    @Option(
             names = "--consent-log-sharing",
             description = "consent to uploading adapter logs to the FAF servers (off by default)")
     private boolean consentLogSharing;
@@ -109,8 +115,8 @@ public class IceOptions {
                 + ", debugWindow=" + debugWindow + ", infoWindow=" + infoWindow + ", delayUi=" + delayUi
                 + ", pingCount=" + pingCount + ", acceptableLatency=" + acceptableLatency
                 + ", telemetryServer=" + telemetryServer + ", echoIntervalMs=" + echoIntervalMs
-                + ", echoTimeoutMs=" + echoTimeoutMs + ", apiRoot=" + apiRoot + ", consentLogSharing="
-                + consentLogSharing + ", accessToken="
+                + ", echoTimeoutMs=" + echoTimeoutMs + ", apiRoot=" + apiRoot + ", allNetworkAdapters="
+                + allNetworkAdapters + ", consentLogSharing=" + consentLogSharing + ", accessToken="
                 + (accessToken == null ? "null" : "<redacted>") + ")";
     }
 }
