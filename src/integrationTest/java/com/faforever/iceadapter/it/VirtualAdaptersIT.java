@@ -1,5 +1,7 @@
 package com.faforever.iceadapter.it;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.faforever.iceadapter.it.NetworkLab.Nat;
 import com.faforever.iceadapter.it.NetworkLab.Site;
 import java.nio.file.Files;
@@ -56,5 +58,8 @@ class VirtualAdaptersIT {
                     StandardOpenOption.APPEND);
         }
         lobby.awaitTrafficBetween(alice, bob);
+        assertThat(lobby.signallingFaults().sent(alice, bob))
+                .as("offers from alice: the first attempt must connect")
+                .isEqualTo(1);
     }
 }

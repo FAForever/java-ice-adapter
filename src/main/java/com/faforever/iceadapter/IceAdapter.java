@@ -15,6 +15,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.slf4j.Slf4j;
+import org.ice4j.ice.AgentConfig;
 import picocli.CommandLine;
 
 @CommandLine.Command(
@@ -37,8 +38,21 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
     private final ExecutorService executor = ExecutorHolder.getExecutor();
     private static final Lock lockGameSession = new ReentrantLock();
 
+    /**
+     * ice4j drops every candidate pair beyond this from the check list. Its default of 100 is full of host pairs once
+     * both players have about ten addresses (virtual adapters, VPNs, IPv6 temporary addresses), and then the reflexive
+     * and relayed pairs that could connect are never checked.
+     */
+    static final int MAX_CHECK_LIST_SIZE = 500;
+
     public static void main(String[] args) {
         new CommandLine(new IceAdapter()).setUnmatchedArgumentsAllowed(true).execute(args);
+    }
+
+    /** Before anything else touches ice4j: it reads its configuration once. */
+    private void configureIce4j() {
+        System.setProperty("ice4j.ice.max-check-list-size", String.valueOf(MAX_CHECK_LIST_SIZE));
+        log.info("ice4j: check list size {}", AgentConfig.config.getMaxCheckListSize());
     }
 
     @Override
@@ -52,6 +66,7 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
     public void start() {
         determineVersion();
         log.info("Version: {}", VERSION);
+        configureIce4j();
 
         Debug.DELAY_UI_MS = iceOptions.getDelayUi();
         Debug.ENABLE_DEBUG_WINDOW = iceOptions.isDebugWindow();
