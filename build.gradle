@@ -247,6 +247,17 @@ registerIntegrationTest("netlabIntegrationTest", "Runs the adapter jar behind si
         it.excludeTags("slow")
     }
 }
+// CI fills the lab's Gradle cache with this once, before the slices start: everything netlabIntegrationTest needs,
+// without running a test.
+tasks.register("netlabWarmUp") {
+    description = "Downloads and builds what netlabIntegrationTest needs, without running it."
+    group = "verification"
+    def test = tasks.named("netlabIntegrationTest", Test)
+    dependsOn(tasks.named("shadowJar"), tasks.named("downloadMockGame"), tasks.named("integrationTestClasses"))
+    doLast {
+        test.get().classpath.files
+    }
+}
 tasks.named("netlabIntegrationTest") {
     // -Pit.<name>=<value> becomes the system property <name> in the tests, e.g. -Pit.netlab.realPing=true.
     providers.gradlePropertiesPrefixedBy("it.").get().each { name, value ->

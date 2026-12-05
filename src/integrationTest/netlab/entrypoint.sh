@@ -22,7 +22,9 @@ if [ "${NETLAB_CPU_HOGS:-0}" -gt 0 ]; then
     echo "Started $NETLAB_CPU_HOGS CPU hogs on CPUs $ICE_IT_ADAPTER_CPUS"
 fi
 status=0
-ICE_IT_NETLAB=1 ./gradlew --no-daemon -PjavafxClasspath=compileOnly netlabIntegrationTest "$@" || status=$?
+# NETLAB_TASK=netlabWarmUp (through NETLAB_CONTAINER_ARGS="-e NETLAB_TASK=netlabWarmUp") only fills Gradle's cache.
+ICE_IT_NETLAB=1 ./gradlew --no-daemon -PjavafxClasspath=compileOnly "${NETLAB_TASK:-netlabIntegrationTest}" "$@" \
+    || status=$?
 
 rm -rf /out/integration-test-logs /out/integration-test-failures /out/test-results
 mkdir -p /out

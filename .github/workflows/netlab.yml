@@ -4,6 +4,10 @@
 # Each job is one slice of the lab and must finish within 15 minutes; a slice that outgrows that gets split.
 # The tests tagged "slow" (LongMatchIT, ImpairedLargeLobbyIT, NominationRaceIT) are for local runs with -PnetlabSlow:
 # a runner's 4 CPUs are too few for 32 JVMs, and the others run longer than a slice may.
+#
+# Gradle's downloads are cached once per build file version by the warm-up job, which the slices wait for: eight slices
+# downloading at once get "429 Too Many Requests" from Maven Central. A pull request can only restore caches from its
+# own runs and from master, so every push to master runs the warm-up alone, and new pull requests start warm.
 
 name: Network lab
 
@@ -11,9 +15,52 @@ on:
   workflow_dispatch:
   pull_request:
     types: [ labeled, synchronize ]
+  push:
+    branches: [ master ]
+
+env:
+  ICE_IT_CONTAINER_CLI: docker
+  # A directory instead of a named volume, so actions/cache can keep Gradle's downloads between runs.
+  NETLAB_GRADLE_VOLUME: ${{ github.workspace }}/.netlab-gradle
 
 jobs:
+  warm-up:
+    if: >-
+      github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'netlab')
+    name: netlab (warm up Gradle's cache)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Cache the mock-game jar
+        uses: actions/cache@v6
+        with:
+          path: build/test-harness
+          key: mock-game-${{ hashFiles('gradle.properties') }}
+      - name: Cache Gradle inside the lab
+        id: gradle-cache
+        uses: actions/cache@v6
+        with:
+          path: .netlab-gradle
+          key: netlab-gradle-${{ hashFiles('build.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: netlab-gradle-
+      - name: Download what the lab's build needs
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        env:
+          NETLAB_CONTAINER_ARGS: -e NETLAB_TASK=netlabWarmUp
+        run: src/integrationTest/netlab/run.sh
+      - name: Hand Gradle's cache back to the runner user
+        # The container writes it as root; the cache step saves it after the job.
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" .netlab-gradle || true
+
   netlab:
+    needs: warm-up
     if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'netlab')
     name: netlab (${{ matrix.slice }})
     strategy:
@@ -46,10 +93,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-    env:
-      ICE_IT_CONTAINER_CLI: docker
-      # A directory instead of a named volume, so actions/cache can keep Gradle's downloads between runs.
-      NETLAB_GRADLE_VOLUME: ${{ github.workspace }}/.netlab-gradle
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -61,8 +104,9 @@ jobs:
         with:
           path: build/test-harness
           key: mock-game-${{ hashFiles('gradle.properties') }}
-      - name: Cache Gradle inside the lab
-        uses: actions/cache@v6
+      - name: Restore Gradle's cache for the lab
+        # Saved by the warm-up job; the slices only read it.
+        uses: actions/cache/restore@v6
         with:
           path: .netlab-gradle
           key: netlab-gradle-${{ hashFiles('build.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
@@ -77,10 +121,6 @@ jobs:
           }
       - name: Run the lab
         run: src/integrationTest/netlab/run.sh --stacktrace ${{ matrix.tests }}
-      - name: Hand Gradle's cache back to the runner user
-        # The container writes it as root; the cache step saves it after the job.
-        if: always()
-        run: sudo chown -R "$(id -u):$(id -g)" .netlab-gradle || true
       - name: Upload logs and test results
         if: always()
         uses: actions/upload-artifact@v7
