@@ -10,12 +10,15 @@ import com.faforever.iceadapter.ice.PeerIceModule;
 import com.faforever.iceadapter.rpc.RPCService;
 import com.faforever.iceadapter.util.ExecutorHolder;
 import com.faforever.iceadapter.util.LockUtil;
+import com.faforever.iceadapter.util.NetworkAdapters;
 import com.faforever.iceadapter.util.TrayIcon;
+import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.slf4j.Slf4j;
 import org.ice4j.ice.AgentConfig;
+import org.ice4j.ice.harvest.HarvestConfig;
 import picocli.CommandLine;
 
 @CommandLine.Command(
@@ -52,7 +55,15 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
     /** Before anything else touches ice4j: it reads its configuration once. */
     private void configureIce4j() {
         System.setProperty("ice4j.ice.max-check-list-size", String.valueOf(MAX_CHECK_LIST_SIZE));
-        log.info("ice4j: check list size {}", AgentConfig.config.getMaxCheckListSize());
+        List<String> skipped = NetworkAdapters.logAndChooseSkipped(iceOptions.isAllNetworkAdapters());
+        if (!skipped.isEmpty()) {
+            // The legacy key takes a list in one string; ice4j matches each name exactly
+            System.setProperty("org.ice4j.ice.harvest.BLOCKED_INTERFACES", String.join(";", skipped));
+        }
+        log.info(
+                "ice4j: check list size {}, adapters not gathered on {}",
+                AgentConfig.config.getMaxCheckListSize(),
+                HarvestConfig.config.getBlockedInterfaces());
     }
 
     @Override

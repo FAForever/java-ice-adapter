@@ -508,6 +508,9 @@ final class NetworkLab implements AutoCloseable {
         private final List<Nat> nats;
         private final Uplink uplink;
         private final boolean dualStack;
+        /** The player's adapter on its LAN, behind NAT: the one with the default route. */
+        private String lanDevice = "eth0";
+
         private String publicAddress;
         private String localAddress;
 
@@ -614,23 +617,41 @@ final class NetworkLab implements AutoCloseable {
                 throw new IllegalStateException(this + " is public; use changePublicAddress()");
             }
             String next = lanPrefix + (localAddress.endsWith(".100") ? ".101" : ".100");
-            replaceAddress(namespace(), "eth0", localAddress, next, lanPrefix + ".1");
+            replaceAddress(namespace(), lanDevice, localAddress, next, lanPrefix + ".1");
             localAddress = next;
         }
 
         /**
-         * Gives the player's machine {@code count} more network adapters with private addresses, as VirtualBox,
-         * VMware, Hyper-V/WSL, Docker or VPN clients add on Windows: each becomes a host candidate, and the adapter
-         * gathers server-reflexive and relayed candidates for each. Nothing answers on them. Call before the player
-         * starts.
+         * Gives the player's machine {@code count} more network adapters with private addresses, named as VirtualBox,
+         * VMware, libvirt and Docker name theirs on Linux: unless the adapter gathers on all adapters, it skips them by
+         * name; otherwise each becomes a host candidate, and the adapter gathers server-reflexive and relayed
+         * candidates for each. Nothing answers on them. Call before the player starts.
          */
         void addVirtualAdapters(int count) throws Exception {
+            List<String> kinds = List.of("vboxnet", "docker", "virbr", "vmnet", "veth");
             for (int k = 0; k < count; k++) {
-                String device = "virt" + k;
+                String device = kinds.get(k % kinds.size()) + k;
                 inNamespace(namespace(), "ip", "link", "add", device, "type", "dummy");
                 inNamespace(namespace(), "ip", "addr", "add", "172." + (16 + k) + "." + index + ".1/24", "dev", device);
                 inNamespace(namespace(), "ip", "link", "set", device, "up");
             }
+        }
+
+        /**
+         * Renames the player's LAN adapter, which carries the default route, as on a PC whose internet goes through a
+         * Hyper-V external switch or a Linux bridge: {@code name} may look like an adapter the ICE adapter skips.
+         * IPv4 sites only. Call before the player starts.
+         */
+        void renameLanAdapter(String name) throws Exception {
+            if (nats.isEmpty() || dualStack) {
+                throw new IllegalStateException(this + " must be behind NAT and IPv4 only");
+            }
+            inNamespace(namespace(), "ip", "link", "set", lanDevice, "down");
+            inNamespace(namespace(), "ip", "link", "set", lanDevice, "name", name);
+            inNamespace(namespace(), "ip", "link", "set", name, "up");
+            // Taking the link down dropped its routes.
+            inNamespace(namespace(), "ip", "route", "add", "default", "via", lanPrefix + ".1");
+            lanDevice = name;
         }
 
         /**
