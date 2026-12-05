@@ -101,7 +101,7 @@ public class GPGNetServer implements AutoCloseable {
             } catch (IOException e) {
                 log.error("Could not create GPGNet output steam to FA", e);
             }
-            listenerThread = Thread.startVirtualThread(this::listenerThread);
+            listenerThread = Thread.ofVirtual().unstarted(this::listenerThread);
 
             rpcService.onConnectionStateChanged("Connected");
             log.info("GPGNetClient has connected");
@@ -252,6 +252,7 @@ public class GPGNetServer implements AutoCloseable {
                     }
 
                     currentClient = new GPGNetClient(socket);
+                    currentClient.listenerThread.start();
                     clientFuture.complete(currentClient);
 
                     debug().gpgnetConnectedDisconnected();
