@@ -2,10 +2,10 @@ package com.faforever.iceadapter.gpgnet;
 
 import static com.faforever.iceadapter.debug.Debug.debug;
 
+import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.rpc.RPCService;
 import com.faforever.iceadapter.util.LockUtil;
-import com.faforever.iceadapter.util.NetworkToolbox;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -27,8 +27,7 @@ public class GPGNetServer implements AutoCloseable {
 
     private final Lock lockSocket = new ReentrantLock();
 
-    private int gpgnetPort;
-    private int lobbyPort;
+    private AdapterConfig config;
     private RPCService rpcService;
     private ServerSocket serverSocket;
     private volatile GPGNetClient currentClient;
@@ -48,28 +47,13 @@ public class GPGNetServer implements AutoCloseable {
         return INSTANCE.lobbyInitMode;
     }
 
-    public void init(int gpgnetPort, int lobbyPort, RPCService rpcService) {
+    public void init(AdapterConfig config, RPCService rpcService) {
         INSTANCE = this;
+        this.config = config;
         this.rpcService = rpcService;
 
-        if (gpgnetPort == 0) {
-            this.gpgnetPort = NetworkToolbox.findFreeTCPPort(20000, 65536);
-            log.info("Generated GPGNET_PORT: {}", this.gpgnetPort);
-        } else {
-            this.gpgnetPort = gpgnetPort;
-            log.info("Using GPGNET_PORT: {}", this.gpgnetPort);
-        }
-
-        if (lobbyPort == 0) {
-            this.lobbyPort = NetworkToolbox.findFreeUDPPort(20000, 65536);
-            log.info("Generated LOBBY_PORT: {}", this.lobbyPort);
-        } else {
-            this.lobbyPort = lobbyPort;
-            log.info("Using LOBBY_PORT: {}", this.lobbyPort);
-        }
-
         try {
-            this.serverSocket = new ServerSocket(this.gpgnetPort);
+            this.serverSocket = new ServerSocket(config.gpgnetPort());
         } catch (IOException e) {
             log.error("Couldn't start GPGNetServer", e);
             IceAdapter.close(-1);
@@ -125,9 +109,9 @@ public class GPGNetServer implements AutoCloseable {
                         sendGpgnetMessage(
                                 "CreateLobby",
                                 lobbyInitMode.getId(),
-                                GPGNetServer.getLobbyPort(),
-                                IceAdapter.getLogin(),
-                                IceAdapter.getId(),
+                                config.lobbyPort(),
+                                config.login(),
+                                config.id(),
                                 1);
                     } else if (gameState == GameState.LOBBY) {
                         lobbyFuture.complete(this);
@@ -293,14 +277,6 @@ public class GPGNetServer implements AutoCloseable {
 
     public static Optional<GameState> getGameState() {
         return Optional.ofNullable(INSTANCE.currentClient).map(GPGNetClient::getGameState);
-    }
-
-    public static int getGpgnetPort() {
-        return INSTANCE.gpgnetPort;
-    }
-
-    public static int getLobbyPort() {
-        return INSTANCE.lobbyPort;
     }
 
     /**

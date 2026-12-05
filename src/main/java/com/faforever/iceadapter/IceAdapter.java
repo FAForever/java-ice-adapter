@@ -35,6 +35,7 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
     @CommandLine.ArgGroup(exclusive = false)
     private IceOptions iceOptions;
 
+    private AdapterConfig config;
     private GPGNetServer gpgNetServer;
     private RPCService rpcService;
 
@@ -55,7 +56,7 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
     /** Before anything else touches ice4j: it reads its configuration once. */
     private void configureIce4j() {
         System.setProperty("ice4j.ice.max-check-list-size", String.valueOf(MAX_CHECK_LIST_SIZE));
-        List<String> skipped = NetworkAdapters.logAndChooseSkipped(iceOptions.isAllNetworkAdapters());
+        List<String> skipped = NetworkAdapters.logAndChooseSkipped(config.allNetworkAdapters());
         if (!skipped.isEmpty()) {
             // The legacy key takes a list in one string; ice4j matches each name exactly
             System.setProperty("org.ice4j.ice.harvest.BLOCKED_INTERFACES", String.join(";", skipped));
@@ -77,22 +78,22 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
     public void start() {
         determineVersion();
         log.info("Version: {}", VERSION);
+        config = AdapterConfig.from(iceOptions);
         configureIce4j();
 
-        Debug.DELAY_UI_MS = iceOptions.getDelayUi();
-        Debug.ENABLE_DEBUG_WINDOW = iceOptions.isDebugWindow();
-        Debug.ENABLE_INFO_WINDOW = iceOptions.isInfoWindow();
-        Debug.init();
+        Debug.DELAY_UI_MS = config.delayUiMs();
+        Debug.ENABLE_DEBUG_WINDOW = config.debugWindow();
+        Debug.ENABLE_INFO_WINDOW = config.infoWindow();
+        Debug.init(config);
 
         TrayIcon.create();
 
-        PeerIceModule.setForceRelay(iceOptions.isForceRelay());
+        PeerIceModule.setForceRelay(config.forceRelay());
         gpgNetServer = new GPGNetServer();
         rpcService = new RPCService();
-        gpgNetServer.init(iceOptions.getGpgnetPort(), iceOptions.getLobbyPort(), rpcService);
-        rpcService.init(iceOptions.getRpcPort(), gpgNetServer, this);
+        gpgNetServer.init(config, rpcService);
+        rpcService.init(config, gpgNetServer, this);
 
-        PeerIceModule.setForceRelay(iceOptions.isForceRelay());
         PeerIceModule.setRpcService(rpcService);
 
         debug().startupComplete();
@@ -138,14 +139,14 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
         sendToGpgNet("DisconnectFromPeer", remotePlayerId);
     }
 
-    private static void createGameSession() {
+    private void createGameSession() {
         LockUtil.executeWithLock(lockGameSession, () -> {
             if (GAME_SESSION != null) {
                 GAME_SESSION.close();
                 GAME_SESSION = null;
             }
 
-            GAME_SESSION = new GameSession();
+            GAME_SESSION = new GameSession(config);
         });
     }
 
@@ -176,8 +177,13 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
         log.info("close() - stopping the adapter. Status: {}", status);
 
         onFAShutdown(); // will close gameSession aswell
-        INSTANCE.gpgNetServer.close();
-        INSTANCE.rpcService.close();
+        // Not there yet when finding a free port fails while the configuration is read
+        if (INSTANCE.gpgNetServer != null) {
+            INSTANCE.gpgNetServer.close();
+        }
+        if (INSTANCE.rpcService != null) {
+            INSTANCE.rpcService.close();
+        }
         Debug.close();
         TrayIcon.close();
 
@@ -192,40 +198,8 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
         gpgNetServer.sendToGpgNet(header, args);
     }
 
-    public static int getId() {
-        return INSTANCE.iceOptions.getId();
-    }
-
     public static String getVersion() {
         return VERSION;
-    }
-
-    public static int getGameId() {
-        return INSTANCE.iceOptions.getGameId();
-    }
-
-    public static String getLogin() {
-        return INSTANCE.iceOptions.getLogin();
-    }
-
-    public static String getTelemetryServer() {
-        return INSTANCE.iceOptions.getTelemetryServer();
-    }
-
-    public static int getPingCount() {
-        return INSTANCE.iceOptions.getPingCount();
-    }
-
-    public static double getAcceptableLatency() {
-        return INSTANCE.iceOptions.getAcceptableLatency();
-    }
-
-    public static int getEchoIntervalMs() {
-        return INSTANCE.iceOptions.getEchoIntervalMs();
-    }
-
-    public static int getEchoTimeoutMs() {
-        return INSTANCE.iceOptions.getEchoTimeoutMs();
     }
 
     public static Executor getExecutor() {

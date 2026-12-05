@@ -2,6 +2,7 @@ package com.faforever.iceadapter.rpc;
 
 import static com.faforever.iceadapter.debug.Debug.debug;
 
+import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.FafRpcCallbacks;
 import com.faforever.iceadapter.debug.Debug;
 import com.faforever.iceadapter.gpgnet.GPGNetServer;
@@ -31,11 +32,11 @@ public class RPCService implements AutoCloseable {
     private final CompletableFuture<JsonRpcConnection> client = new CompletableFuture<>();
     private ServerSocket serverSocket;
 
-    public void init(int port, GPGNetServer gpgNetServer, FafRpcCallbacks callbacks) {
-        Debug.RPC_PORT = port;
+    public void init(AdapterConfig config, GPGNetServer gpgNetServer, FafRpcCallbacks callbacks) {
+        int port = config.rpcPort();
         log.info("Creating RPC server on port {}", port);
 
-        RPCHandler rpcHandler = new RPCHandler(port, callbacks, gpgNetServer);
+        RPCHandler rpcHandler = new RPCHandler(config, callbacks, gpgNetServer);
         try {
             serverSocket = new ServerSocket(port);
         } catch (IOException e) {

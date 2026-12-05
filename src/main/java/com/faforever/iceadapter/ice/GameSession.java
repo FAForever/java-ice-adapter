@@ -2,7 +2,7 @@ package com.faforever.iceadapter.ice;
 
 import static com.faforever.iceadapter.debug.Debug.debug;
 
-import com.faforever.iceadapter.IceAdapter;
+import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.telemetry.CoturnServer;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,13 +30,18 @@ public class GameSession {
             new TransportAddress("stun.sipgate.net", 3478, Transport.UDP));
 
     @Getter
+    private final AdapterConfig config;
+
+    @Getter
     private final Map<Integer, Peer> peers = new ConcurrentHashMap<>();
 
     @Getter
     @Setter
     private volatile boolean gameEnded = false;
 
-    public GameSession() {}
+    public GameSession(AdapterConfig config) {
+        this.config = config;
+    }
 
     /**
      * Initiates a connection to a peer (ICE)
@@ -99,10 +104,9 @@ public class GameSession {
      * Set ice servers (to be used for harvesting candidates)
      * Called by the client via jsonRPC
      */
-    public static void setIceServers(List<Map<String, Object>> iceServersData) {
+    public static void setIceServers(List<Map<String, Object>> iceServersData, int pingCount) {
         // One probe per call, so each host is pinged once even if several servers name it.
-        LatencyProbe latencyProbe =
-                IceAdapter.getPingCount() > 0 ? new PingLatencyProbe(IceAdapter.getPingCount()) : LatencyProbe.NONE;
+        LatencyProbe latencyProbe = pingCount > 0 ? new PingLatencyProbe(pingCount) : LatencyProbe.NONE;
         List<IceServer> fromClient = iceServersData.stream()
                 .map(data -> IceServer.fromClient(data, latencyProbe))
                 .toList();

@@ -54,6 +54,7 @@ import org.java_websocket.handshake.ServerHandshake;
 public class TelemetryDebugger implements Debugger, AutoCloseable {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
 
+    private final String login;
     private final WebSocketClient websocketClient;
     private final ObjectMapper objectMapper;
 
@@ -73,7 +74,8 @@ public class TelemetryDebugger implements Debugger, AutoCloseable {
      * @param gameId          FAF game id this adapter instance belongs to.
      * @param playerId        FAF player id this adapter instance belongs to.
      */
-    public TelemetryDebugger(String telemetryServer, int gameId, int playerId) {
+    public TelemetryDebugger(String telemetryServer, int gameId, int playerId, String login) {
+        this.login = login;
         Debug.register(this);
 
         URI uri = URI.create("%s/adapter/v1/game/%d/player/%d".formatted(telemetryServer, gameId, playerId));
@@ -240,8 +242,8 @@ public class TelemetryDebugger implements Debugger, AutoCloseable {
             }
 
             // Messages queued while connecting are kept until now, RegisterAsPeer has to be sent before them
-            messageQueue.addFirst(new RegisterAsPeer(
-                    UUID.randomUUID(), "java-ice-adapter/" + IceAdapter.getVersion(), IceAdapter.getLogin()));
+            messageQueue.addFirst(
+                    new RegisterAsPeer(UUID.randomUUID(), "java-ice-adapter/" + IceAdapter.getVersion(), login));
             sendingLoopThread = Thread.ofVirtual().name("sendingLoop").start(this::sendingLoop);
         }
     }

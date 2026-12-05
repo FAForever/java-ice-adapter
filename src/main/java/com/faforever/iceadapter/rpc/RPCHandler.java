@@ -1,5 +1,6 @@
 package com.faforever.iceadapter.rpc;
 
+import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.FafRpcCallbacks;
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.IceStatus;
@@ -42,7 +43,7 @@ public class RPCHandler {
 
     private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
     private final Lock lockStatus = new ReentrantLock();
-    private final int rpcPort;
+    private final AdapterConfig config;
     private final FafRpcCallbacks callbacks;
     private final GPGNetServer gpgNetServer;
 
@@ -131,14 +132,14 @@ public class RPCHandler {
     }
 
     public void setIceServers(List<Map<String, Object>> iceServers) {
-        GameSession.setIceServers(iceServers);
+        GameSession.setIceServers(iceServers, config.pingCount());
     }
 
     @Deprecated(forRemoval = true)
     @SneakyThrows
     public String status() {
         IceStatus.IceGPGNetState gpgpnet = new IceStatus.IceGPGNetState(
-                gpgNetServer.getGpgnetPort(), gpgNetServer.isConnected(), gpgNetServer.getGameStateString(), "-");
+                config.gpgnetPort(), gpgNetServer.isConnected(), gpgNetServer.getGameStateString(), "-");
 
         List<IceStatus.IceRelay> relays = new ArrayList<>();
         GameSession gameSession = IceAdapter.getGameSession();
@@ -198,10 +199,9 @@ public class RPCHandler {
                         .mapToInt(s ->
                                 s.turnAddresses().size() + s.stunAddresses().size())
                         .sum(),
-                gpgNetServer.getLobbyPort(),
+                config.lobbyPort(),
                 gpgNetServer.getLobbyInitMode().getName(),
-                new IceStatus.IceOptions(
-                        IceAdapter.getId(), IceAdapter.getLogin(), rpcPort, gpgNetServer.getGpgnetPort()),
+                new IceStatus.IceOptions(config.id(), config.login(), config.rpcPort(), config.gpgnetPort()),
                 gpgpnet,
                 relays.toArray(new IceStatus.IceRelay[relays.size()]));
 
