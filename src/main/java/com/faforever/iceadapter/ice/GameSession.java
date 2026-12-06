@@ -3,6 +3,7 @@ package com.faforever.iceadapter.ice;
 import static com.faforever.iceadapter.debug.Debug.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
+import com.faforever.iceadapter.rpc.RPCService;
 import com.faforever.iceadapter.telemetry.CoturnServer;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,14 +34,22 @@ public class GameSession {
     private final AdapterConfig config;
 
     @Getter
+    private final RPCService rpcService;
+
+    @Getter
+    private final CandidatePolicy candidatePolicy;
+
+    @Getter
     private final Map<Integer, Peer> peers = new ConcurrentHashMap<>();
 
     @Getter
     @Setter
     private volatile boolean gameEnded = false;
 
-    public GameSession(AdapterConfig config) {
+    public GameSession(AdapterConfig config, RPCService rpcService) {
         this.config = config;
+        this.rpcService = rpcService;
+        this.candidatePolicy = CandidatePolicy.forForceRelay(config.forceRelay());
     }
 
     /**

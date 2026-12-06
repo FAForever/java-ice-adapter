@@ -7,7 +7,6 @@ import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.gpgnet.GameConnectionListener;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.GameSession;
-import com.faforever.iceadapter.ice.PeerIceModule;
 import com.faforever.iceadapter.rpc.RPCService;
 import com.faforever.iceadapter.util.ExecutorHolder;
 import com.faforever.iceadapter.util.LockUtil;
@@ -75,11 +74,8 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
 
         TrayIcon.create();
 
-        PeerIceModule.setForceRelay(config.forceRelay());
         gpgNetServer.init(config, rpcService, this);
         rpcService.init(config, gpgNetServer, this);
-
-        PeerIceModule.setRpcService(rpcService);
 
         debug().startupComplete();
     }
@@ -131,7 +127,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
                 GAME_SESSION = null;
             }
 
-            GAME_SESSION = new GameSession(config);
+            GAME_SESSION = new GameSession(config, rpcService);
         });
     }
 

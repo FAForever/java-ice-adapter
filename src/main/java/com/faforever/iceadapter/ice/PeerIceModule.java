@@ -20,7 +20,6 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 import lombok.Getter;
-import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.ice4j.TransportAddress;
 import org.ice4j.ice.*;
@@ -32,34 +31,10 @@ import org.ice4j.socket.IceSocketWrapper;
 @Getter
 @Slf4j
 public class PeerIceModule {
-    @Setter
-    private static RPCService rpcService;
-
     private static final int SOCKET_BUFFER_SIZE = 2 * 1024 * 1024; // 2 MB
 
     static {
         DelegatingDatagramSocket.setDefaultReceiveBufferSize(SOCKET_BUFFER_SIZE);
-    }
-
-    private static boolean ALLOW_HOST = true;
-    private static boolean ALLOW_REFLEXIVE = true;
-    private static boolean ALLOW_RELAY = true;
-
-    /** Whether the player chose relayed connections only ({@code --force-relay}). */
-    private static boolean isForceRelay() {
-        return !ALLOW_HOST && !ALLOW_REFLEXIVE;
-    }
-
-    public static void setForceRelay(boolean forceRelay) {
-        if (forceRelay) {
-            ALLOW_HOST = false;
-            ALLOW_REFLEXIVE = false;
-            ALLOW_RELAY = true;
-        } else {
-            ALLOW_HOST = true;
-            ALLOW_REFLEXIVE = true;
-            ALLOW_RELAY = true;
-        }
     }
 
     private static final int MINIMUM_PORT =
@@ -73,6 +48,8 @@ public class PeerIceModule {
     private static final int MAX_ANSWER_WAIT_LEVEL = 2;
 
     private final Peer peer;
+    private final RPCService rpcService;
+    private final CandidatePolicy candidatePolicy;
 
     private Agent agent;
     private IceMediaStream mediaStream;
@@ -108,8 +85,10 @@ public class PeerIceModule {
     private final Lock lockLostConnection = new ReentrantLock();
     private final Lock lockMessageReceived = new ReentrantLock();
 
-    public PeerIceModule(Peer peer) {
+    public PeerIceModule(Peer peer, RPCService rpcService, CandidatePolicy candidatePolicy) {
         this.peer = peer;
+        this.rpcService = rpcService;
+        this.candidatePolicy = candidatePolicy;
     }
 
     /**
@@ -247,10 +226,7 @@ public class PeerIceModule {
                 peer.getRemoteId(),
                 agent,
                 component,
-                ALLOW_HOST,
-                ALLOW_REFLEXIVE,
-                ALLOW_RELAY,
-                !isForceRelay(),
+                candidatePolicy,
                 getLogPrefix() + " our candidates");
         log.debug(
                 "{} Sending own candidates to {}, offered candidates: {}",
@@ -381,10 +357,7 @@ public class PeerIceModule {
                                 agent,
                                 component,
                                 mediaStream,
-                                ALLOW_HOST,
-                                ALLOW_REFLEXIVE,
-                                ALLOW_RELAY,
-                                !isForceRelay(),
+                                candidatePolicy,
                                 getLogPrefix() + " their candidates");
 
                         startIce();
