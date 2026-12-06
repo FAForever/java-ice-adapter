@@ -5,6 +5,7 @@ import static com.faforever.iceadapter.ice.IceState.*;
 
 import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.IceAdapter;
+import com.faforever.iceadapter.debug.Debugger;
 import com.faforever.iceadapter.util.AdapterExecutor;
 import com.faforever.iceadapter.util.SerialExecutor;
 import com.faforever.iceadapter.util.TrayIcon;
@@ -13,6 +14,7 @@ import java.net.DatagramPacket;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -91,7 +93,7 @@ public class PeerIceModule {
 
                     @Override
                     public void onStatisticsChanged() {
-                        debug().peerConnectivityUpdate(peer);
+                        reportToDiagnostics(debugger -> debugger.peerConnectivityUpdate(peer.snapshot()));
                     }
                 });
     }
@@ -104,7 +106,7 @@ public class PeerIceModule {
     private void setState(IceState newState) {
         this.iceState = newState;
         clientEvents.onIceConnectionStateChanged(peer.getConfig().id(), peer.getRemoteId(), iceState.getMessage());
-        debug().peerStateChanged(this.peer);
+        reportToDiagnostics(debugger -> debugger.peerStateChanged(peer.snapshot()));
     }
 
     /** The current attempt's agent, null while there is none; for diagnostics. */
@@ -646,7 +648,49 @@ public class PeerIceModule {
             attempt = null;
         }
 
-        debug().peerStateChanged(this.peer);
+        reportToDiagnostics(debugger -> debugger.peerStateChanged(peer.snapshot()));
+    }
+
+    /** This peer's ICE side for the diagnostics; reads the current attempt once. */
+    PeerSnapshot snapshot(int localPort) {
+        IceAttempt current = attempt;
+        Component component = current == null ? null : current.component();
+        CandidatePair selected = component == null ? null : component.getSelectedPair();
+        LocalCandidate local = selected == null ? null : selected.getLocalCandidate();
+        RemoteCandidate remote = selected == null ? null : selected.getRemoteCandidate();
+        return new PeerSnapshot(
+                peer.getRemoteId(),
+                peer.getRemoteLogin(),
+                peer.isLocalOffer(),
+                localPort,
+                iceState,
+                connected,
+                local == null ? null : local.getType(),
+                remote == null ? null : remote.getType(),
+                addressOf(local),
+                addressOf(remote),
+                connectivityChecker.getAverageRTT(),
+                connectivityChecker.getLastPacketReceived(),
+                connectivityChecker.getEchosReceived(),
+                connectivityChecker.getInvalidEchosReceived());
+    }
+
+    /** A candidate's address, null for no candidate or one whose address ice4j does not know (yet). */
+    private static String addressOf(Candidate<?> candidate) {
+        if (candidate == null) {
+            return null;
+        }
+        TransportAddress address = candidate.getHostAddress();
+        return address == null ? null : address.toString();
+    }
+
+    /** Hands an event to the diagnostics; a failure there is logged and never stops the connection's state changes. */
+    private void reportToDiagnostics(Consumer<Debugger> event) {
+        try {
+            event.accept(debug());
+        } catch (RuntimeException e) {
+            log.error("{} Error while reporting to the diagnostics", getLogPrefix(), e);
+        }
     }
 
     public String getLogPrefix() {

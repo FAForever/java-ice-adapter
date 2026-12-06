@@ -4,7 +4,7 @@ import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.Peer;
-import com.faforever.iceadapter.ice.PeerConnectivityCheckerModule;
+import com.faforever.iceadapter.ice.PeerSnapshot;
 import com.faforever.iceadapter.rpc.JsonRpcConnection;
 import java.io.IOException;
 import java.util.Comparator;
@@ -26,10 +26,6 @@ import javafx.stage.Stage;
 import lombok.AllArgsConstructor;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.ice4j.ice.Candidate;
-import org.ice4j.ice.CandidatePair;
-import org.ice4j.ice.CandidateType;
-import org.ice4j.ice.Component;
 import org.jetbrains.annotations.NotNull;
 
 @Slf4j
@@ -120,9 +116,10 @@ public class DebugWindow extends Application implements Debugger {
             synchronized (peers) {
                 peers.clear();
                 for (Peer peer : IceAdapter.getGameSession().getPeers().values()) {
-                    DebugPeer p = new DebugPeer(peer);
-                    p.stateChangedUpdate(peer);
-                    p.connectivityUpdate(peer);
+                    PeerSnapshot snapshot = peer.snapshot();
+                    DebugPeer p = new DebugPeer(snapshot);
+                    p.stateChangedUpdate(snapshot);
+                    p.connectivityUpdate(snapshot);
                     peers.add(p);
                 }
                 peers.sort(DebugPeer::compareTo);
@@ -186,10 +183,10 @@ public class DebugWindow extends Application implements Debugger {
     }
 
     @Override
-    public void peerStateChanged(Peer peer) {
+    public void peerStateChanged(PeerSnapshot peer) {
         runOnUIThread(() -> {
             synchronized (peers) {
-                peers.stream().filter(p -> p.id.get() == peer.getRemoteId()).forEach(p -> {
+                peers.stream().filter(p -> p.id.get() == peer.remoteId()).forEach(p -> {
                     p.stateChangedUpdate(peer);
                 });
             }
@@ -197,10 +194,10 @@ public class DebugWindow extends Application implements Debugger {
     }
 
     @Override
-    public void peerConnectivityUpdate(Peer peer) {
+    public void peerConnectivityUpdate(PeerSnapshot peer) {
         runOnUIThread(() -> {
             synchronized (peers) {
-                peers.stream().filter(p -> p.id.get() == peer.getRemoteId()).forEach(p -> {
+                peers.stream().filter(p -> p.id.get() == peer.remoteId()).forEach(p -> {
                     p.connectivityUpdate(peer);
                 });
             }
@@ -236,8 +233,8 @@ public class DebugWindow extends Application implements Debugger {
         public SimpleStringProperty localCandidate = new SimpleStringProperty("");
         public SimpleStringProperty remoteCandidate = new SimpleStringProperty("");
 
-        public DebugPeer(Peer peer) {
-            this(peer.getRemoteId(), peer.getRemoteLogin(), peer.isLocalOffer());
+        public DebugPeer(PeerSnapshot peer) {
+            this(peer.remoteId(), peer.remoteLogin(), peer.localOffer());
         }
 
         public DebugPeer(int id, String login, boolean localOffer) {
@@ -334,43 +331,21 @@ public class DebugWindow extends Application implements Debugger {
             return remoteCandidate;
         }
 
-        public void stateChangedUpdate(Peer peer) {
-            connected.set(peer.getIce().isConnected());
-            state.set(peer.getIce().getIceState().getMessage());
-            localCandidate.set(Optional.ofNullable(peer.getIce().getComponent())
-                    .map(Component::getSelectedPair)
-                    .map(CandidatePair::getLocalCandidate)
-                    .map(Candidate::getType)
-                    .map(CandidateType::toString)
+        public void stateChangedUpdate(PeerSnapshot peer) {
+            connected.set(peer.connected());
+            state.set(peer.iceState().getMessage());
+            localCandidate.set(Optional.ofNullable(peer.localCandidateType())
+                    .map(Object::toString)
                     .orElse(""));
-            remoteCandidate.set(Optional.ofNullable(peer.getIce().getComponent())
-                    .map(Component::getSelectedPair)
-                    .map(CandidatePair::getRemoteCandidate)
-                    .map(Candidate::getType)
-                    .map(CandidateType::toString)
+            remoteCandidate.set(Optional.ofNullable(peer.remoteCandidateType())
+                    .map(Object::toString)
                     .orElse(""));
         }
 
-        public void connectivityUpdate(Peer peer) {
-            Optional<PeerConnectivityCheckerModule> connectivityChecker =
-                    Optional.ofNullable(peer.getIce().getConnectivityChecker());
-            averageRtt.set(connectivityChecker
-                    .map(PeerConnectivityCheckerModule::getAverageRTT)
-                    .orElse(-1.0f)
-                    .intValue());
-            lastReceived.set(connectivityChecker
-                    .map(PeerConnectivityCheckerModule::getLastPacketReceived)
-                    .map(last -> System.currentTimeMillis() - last)
-                    .orElse(-1L)
-                    .intValue());
-            echosReceived.set(connectivityChecker
-                    .map(PeerConnectivityCheckerModule::getEchosReceived)
-                    .orElse(-1L)
-                    .intValue());
-            echosReceived.set(connectivityChecker
-                    .map(PeerConnectivityCheckerModule::getEchosReceived)
-                    .orElse(-1L)
-                    .intValue());
+        public void connectivityUpdate(PeerSnapshot peer) {
+            averageRtt.set((int) peer.averageRttMillis());
+            lastReceived.set((int) (System.currentTimeMillis() - peer.lastEchoAnswerAtMillis()));
+            echosReceived.set((int) peer.echoesReceived());
         }
 
         @Override

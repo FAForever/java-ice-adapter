@@ -1,7 +1,7 @@
 package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.gpgnet.GameState;
-import com.faforever.iceadapter.ice.Peer;
+import com.faforever.iceadapter.ice.PeerSnapshot;
 import com.faforever.iceadapter.rpc.JsonRpcConnection;
 import com.faforever.iceadapter.telemetry.CoturnServer;
 import java.util.Collection;
@@ -33,9 +33,9 @@ public interface Debugger {
 
     void disconnectFromPeer(int id);
 
-    void peerStateChanged(Peer peer);
+    void peerStateChanged(PeerSnapshot peer);
 
-    void peerConnectivityUpdate(Peer peer);
+    void peerConnectivityUpdate(PeerSnapshot peer);
 
     default void updateCoturnList(Collection<CoturnServer> servers) {}
 }
