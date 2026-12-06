@@ -8,6 +8,7 @@ import com.faforever.iceadapter.debug.Debug;
 import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.CandidatesMessage;
+import com.faforever.iceadapter.ice.IceServerRegistry;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -32,11 +33,12 @@ public class RPCService implements AutoCloseable {
     private final CompletableFuture<JsonRpcConnection> client = new CompletableFuture<>();
     private ServerSocket serverSocket;
 
-    public void init(AdapterConfig config, GPGNetServer gpgNetServer, FafRpcCallbacks callbacks) {
+    public void init(
+            AdapterConfig config, GPGNetServer gpgNetServer, IceServerRegistry iceServers, FafRpcCallbacks callbacks) {
         int port = config.rpcPort();
         log.info("Creating RPC server on port {}", port);
 
-        RPCHandler rpcHandler = new RPCHandler(config, callbacks, gpgNetServer);
+        RPCHandler rpcHandler = new RPCHandler(config, callbacks, gpgNetServer, iceServers);
         try {
             serverSocket = new ServerSocket(port);
         } catch (IOException e) {

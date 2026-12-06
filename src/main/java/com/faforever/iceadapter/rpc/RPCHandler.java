@@ -8,6 +8,7 @@ import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.gpgnet.LobbyInitMode;
 import com.faforever.iceadapter.ice.CandidatesMessage;
 import com.faforever.iceadapter.ice.GameSession;
+import com.faforever.iceadapter.ice.IceServerRegistry;
 import com.faforever.iceadapter.ice.Peer;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -46,6 +47,7 @@ public class RPCHandler {
     private final AdapterConfig config;
     private final FafRpcCallbacks callbacks;
     private final GPGNetServer gpgNetServer;
+    private final IceServerRegistry iceServers;
 
     /**
      * Dispatches a call from the client by name, reading its positional parameters as the client's {@code
@@ -131,8 +133,8 @@ public class RPCHandler {
         callbacks.sendToGpgNet(header, args);
     }
 
-    public void setIceServers(List<Map<String, Object>> iceServers) {
-        GameSession.setIceServers(iceServers, config.pingCount());
+    public void setIceServers(List<Map<String, Object>> iceServersData) {
+        iceServers.set(iceServersData);
     }
 
     @Deprecated(forRemoval = true)
@@ -195,10 +197,7 @@ public class RPCHandler {
 
         IceStatus status = new IceStatus(
                 IceAdapter.getVersion(),
-                GameSession.getIceServers().stream()
-                        .mapToInt(s ->
-                                s.turnAddresses().size() + s.stunAddresses().size())
-                        .sum(),
+                iceServers.addressCount(),
                 config.lobbyPort(),
                 gpgNetServer.getLobbyInitMode().getName(),
                 new IceStatus.IceOptions(config.id(), config.login(), config.rpcPort(), config.gpgnetPort()),

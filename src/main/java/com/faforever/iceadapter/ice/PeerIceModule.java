@@ -50,6 +50,7 @@ public class PeerIceModule {
     private final Peer peer;
     private final RPCService rpcService;
     private final CandidatePolicy candidatePolicy;
+    private final IceServerRegistry iceServers;
 
     private Agent agent;
     private IceMediaStream mediaStream;
@@ -85,10 +86,12 @@ public class PeerIceModule {
     private final Lock lockLostConnection = new ReentrantLock();
     private final Lock lockMessageReceived = new ReentrantLock();
 
-    public PeerIceModule(Peer peer, RPCService rpcService, CandidatePolicy candidatePolicy) {
+    public PeerIceModule(
+            Peer peer, RPCService rpcService, CandidatePolicy candidatePolicy, IceServerRegistry iceServers) {
         this.peer = peer;
         this.rpcService = rpcService;
         this.candidatePolicy = candidatePolicy;
+        this.iceServers = iceServers;
     }
 
     /**
@@ -160,22 +163,23 @@ public class PeerIceModule {
     private void gatherCandidates() {
         log.info("{} Gathering ice candidates", getLogPrefix());
 
+        // One snapshot for STUN and TURN, even if the client sets new servers meanwhile
+        List<IceServer> allIceServers = iceServers.get();
+
         // For STUN all servers are relevant (latency is not an issue)
-        GameSession.getIceServers().stream()
-                .flatMap(s -> s.stunAddresses().stream())
-                .forEach(address -> {
-                    log.info("{} Add STUN harvester for {}", getLogPrefix(), address.getHostName());
-                    agent.addCandidateHarvester(new StunCandidateHarvester(address));
-                });
+        allIceServers.stream().flatMap(s -> s.stunAddresses().stream()).forEach(address -> {
+            log.info("{} Add STUN harvester for {}", getLogPrefix(), address.getHostName());
+            agent.addCandidateHarvester(new StunCandidateHarvester(address));
+        });
 
         // TURN is latency sensitive
-        List<IceServer> iceServers = getViableIceServers();
-        iceServers.forEach(iceServer -> iceServer.turnAddresses().forEach(address -> {
-            var harvester = new GuardedTurnCandidateHarvester(
-                    address, new LongTermCredential(iceServer.turnUsername(), iceServer.turnCredential()));
-            log.info("{} Add TURN harvester for {}", getLogPrefix(), address.getHostName());
-            agent.addCandidateHarvester(harvester);
-        }));
+        getViableIceServers(allIceServers)
+                .forEach(iceServer -> iceServer.turnAddresses().forEach(address -> {
+                    var harvester = new GuardedTurnCandidateHarvester(
+                            address, new LongTermCredential(iceServer.turnUsername(), iceServer.turnCredential()));
+                    log.info("{} Add TURN harvester for {}", getLogPrefix(), address.getHostName());
+                    agent.addCandidateHarvester(harvester);
+                }));
 
         CompletableFuture<Void> gatheringFuture = CompletableFuture.runAsync(
                 () -> {
@@ -284,8 +288,7 @@ public class PeerIceModule {
         return level;
     }
 
-    private List<IceServer> getViableIceServers() {
-        List<IceServer> allIceServers = GameSession.getIceServers();
+    private List<IceServer> getViableIceServers(List<IceServer> allIceServers) {
         if (peer.getConfig().pingCount() <= 0 || allIceServers.isEmpty()) {
             return allIceServers;
         }
