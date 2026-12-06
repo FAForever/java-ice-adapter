@@ -5,8 +5,8 @@ import static com.faforever.iceadapter.debug.Debug.debug;
 import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.FafRpcCallbacks;
+import com.faforever.iceadapter.GameConnection;
 import com.faforever.iceadapter.debug.Debug;
-import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.CandidatesMessage;
 import com.faforever.iceadapter.ice.IceServerRegistry;
@@ -35,11 +35,14 @@ public class RPCService implements ClientEvents, AutoCloseable {
     private ServerSocket serverSocket;
 
     public void init(
-            AdapterConfig config, GPGNetServer gpgNetServer, IceServerRegistry iceServers, FafRpcCallbacks callbacks) {
+            AdapterConfig config,
+            GameConnection gameConnection,
+            IceServerRegistry iceServers,
+            FafRpcCallbacks callbacks) {
         int port = config.rpcPort();
         log.info("Creating RPC server on port {}", port);
 
-        RPCHandler rpcHandler = new RPCHandler(config, callbacks, gpgNetServer, iceServers);
+        RPCHandler rpcHandler = new RPCHandler(config, callbacks, gameConnection, iceServers);
         try {
             serverSocket = new ServerSocket(port);
         } catch (IOException e) {
@@ -51,7 +54,7 @@ public class RPCService implements ClientEvents, AutoCloseable {
         debug().rpcStarted(client);
         Thread.ofPlatform()
                 .name("json-rpc-accept")
-                .start(() -> acceptClient(rpcHandler, () -> onClientLost(gpgNetServer, callbacks)));
+                .start(() -> acceptClient(rpcHandler, () -> onClientLost(gameConnection, callbacks)));
     }
 
     /** Waits for the client and serves it. Only one client is ever served: when it goes, the adapter goes. */
@@ -71,8 +74,8 @@ public class RPCService implements ClientEvents, AutoCloseable {
         }
     }
 
-    private void onClientLost(GPGNetServer gpgNetServer, FafRpcCallbacks callbacks) {
-        GameState gameState = gpgNetServer.getGameState().orElse(null);
+    private void onClientLost(GameConnection gameConnection, FafRpcCallbacks callbacks) {
+        GameState gameState = gameConnection.getGameState().orElse(null);
         if (gameState == GameState.LAUNCHING) {
             // The connection drops the notifications from here on.
             log.warn("Lost connection to the RPC client. GameState: LAUNCHING, NOT STOPPING!");

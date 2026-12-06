@@ -4,12 +4,12 @@ import static com.faforever.iceadapter.debug.Debug.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.ClientEvents;
+import com.faforever.iceadapter.GameConnection;
 import com.faforever.iceadapter.util.LockUtil;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -22,7 +22,7 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
-public class GPGNetServer implements AutoCloseable {
+public class GPGNetServer implements GameConnection, AutoCloseable {
     private final Lock lockSocket = new ReentrantLock();
 
     private AdapterConfig config;
@@ -34,14 +34,16 @@ public class GPGNetServer implements AutoCloseable {
     // Used by other services to get a callback on FA connecting
     private volatile CompletableFuture<GPGNetClient> clientFuture = new CompletableFuture<>();
 
-    public void sendToGpgNet(String header, Object... args) {
-        clientFuture.thenAccept(gpgNetClient ->
-                gpgNetClient.getLobbyFuture().thenRun(() -> gpgNetClient.sendGpgnetMessage(header, args)));
+    @Override
+    public void send(GpgnetMessage message) {
+        clientFuture.thenAccept(
+                gpgNetClient -> gpgNetClient.getLobbyFuture().thenRun(() -> gpgNetClient.sendGpgnetMessage(message)));
     }
 
-    @Setter
+    @Setter(onMethod_ = @Override)
     private volatile LobbyInitMode lobbyInitMode = LobbyInitMode.NORMAL;
 
+    @Override
     public LobbyInitMode getLobbyInitMode() {
         return lobbyInitMode;
     }
@@ -106,13 +108,8 @@ public class GPGNetServer implements AutoCloseable {
                     log.debug("New GameState: {}", gameState.getName());
 
                     if (gameState == GameState.IDLE) {
-                        sendGpgnetMessage(
-                                "CreateLobby",
-                                lobbyInitMode.getId(),
-                                config.lobbyPort(),
-                                config.login(),
-                                config.id(),
-                                1);
+                        sendGpgnetMessage(new GpgnetMessage.CreateLobby(
+                                lobbyInitMode.getId(), config.lobbyPort(), config.login(), config.id()));
                     } else if (gameState == GameState.LOBBY) {
                         lobbyFuture.complete(this);
                     }
@@ -142,15 +139,14 @@ public class GPGNetServer implements AutoCloseable {
         /**
          * Send a message to this FA instance via GPGNet
          */
-        public void sendGpgnetMessage(String command, Object... args) {
+        public void sendGpgnetMessage(GpgnetMessage message) {
             LockUtil.executeWithLock(lockStream, () -> {
                 try {
-
-                    gpgnetOut.writeMessage(command, args);
+                    gpgnetOut.writeMessage(message.header(), message.args().toArray());
                     log.info(
                             "Sent GPGNet message: {} {}",
-                            command,
-                            Arrays.stream(args).map(Object::toString).collect(Collectors.joining(" ")));
+                            message.header(),
+                            message.args().stream().map(Object::toString).collect(Collectors.joining(" ")));
                 } catch (IOException e) {
                     log.error("Error while communicating with FA (output), assuming shutdown", e);
                     GPGNetServer.this.onGpgnetConnectionLost(this);
@@ -269,14 +265,17 @@ public class GPGNetServer implements AutoCloseable {
     /**
      * @return whether the game is connected via GPGNET
      */
+    @Override
     public boolean isConnected() {
         return currentClient != null;
     }
 
+    @Override
     public String getGameStateString() {
         return getGameState().map(GameState::getName).orElse("");
     }
 
+    @Override
     public Optional<GameState> getGameState() {
         return Optional.ofNullable(currentClient).map(GPGNetClient::getGameState);
     }

@@ -6,6 +6,7 @@ import com.faforever.iceadapter.debug.Debug;
 import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.gpgnet.GameConnectionListener;
 import com.faforever.iceadapter.gpgnet.GameState;
+import com.faforever.iceadapter.gpgnet.GpgnetMessage;
 import com.faforever.iceadapter.ice.GameSession;
 import com.faforever.iceadapter.ice.IceServerRegistry;
 import com.faforever.iceadapter.rpc.RPCService;
@@ -87,7 +88,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     public void onHostGame(String mapName) {
         log.info("onHostGame");
         createGameSession();
-        sendToGpgNet("HostGame", mapName);
+        gpgNetServer.send(new GpgnetMessage.HostGame(mapName));
     }
 
     @Override
@@ -96,7 +97,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         createGameSession();
         int port = GAME_SESSION.connectToPeer(remotePlayerLogin, remotePlayerId, false, 0);
 
-        sendToGpgNet("JoinGame", "127.0.0.1:" + port, remotePlayerLogin, remotePlayerId);
+        gpgNetServer.send(new GpgnetMessage.JoinGame(port, remotePlayerLogin, remotePlayerId));
     }
 
     @Override
@@ -112,7 +113,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         log.info("onConnectToPeer {} {}, offer: {}", remotePlayerId, remotePlayerLogin, offer);
         int port = GAME_SESSION.connectToPeer(remotePlayerLogin, remotePlayerId, offer, 0);
 
-        sendToGpgNet("ConnectToPeer", "127.0.0.1:" + port, remotePlayerLogin, remotePlayerId);
+        gpgNetServer.send(new GpgnetMessage.ConnectToPeer(port, remotePlayerLogin, remotePlayerId));
     }
 
     @Override
@@ -120,7 +121,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         log.info("onDisconnectFromPeer {}", remotePlayerId);
         GAME_SESSION.disconnectFromPeer(remotePlayerId);
 
-        sendToGpgNet("DisconnectFromPeer", remotePlayerId);
+        gpgNetServer.send(new GpgnetMessage.DisconnectFromPeer(remotePlayerId));
     }
 
     private void createGameSession() {
@@ -185,11 +186,6 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         // On the JDK's delay scheduler, not the adapter's, which this stops
         CompletableFuture.runAsync(executor::shutdownNow, CompletableFuture.delayedExecutor(250, TimeUnit.MILLISECONDS))
                 .thenRunAsync(() -> System.exit(status), CompletableFuture.delayedExecutor(250, TimeUnit.MILLISECONDS));
-    }
-
-    @Override
-    public void sendToGpgNet(String header, Object... args) {
-        gpgNetServer.sendToGpgNet(header, args);
     }
 
     public static String getVersion() {
