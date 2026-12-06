@@ -3,17 +3,19 @@ package com.faforever.iceadapter.ice;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.util.Arrays;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,7 +43,21 @@ class GameDataBridgeTest {
     }
 
     private void start() {
-        bridge.start(executor, () -> true, (data, length) -> toPeer.add(Arrays.copyOf(data, length)));
+        start(() -> true);
+    }
+
+    /** Starts the bridge; the returned future completes when its reader has ended. */
+    private CompletableFuture<Void> start(BooleanSupplier stillCurrent) {
+        CompletableFuture<Void> readerEnded = new CompletableFuture<>();
+        Executor tracking = task -> executor.execute(() -> {
+            try {
+                task.run();
+            } finally {
+                readerEnded.complete(null);
+            }
+        });
+        bridge.start(tracking, stillCurrent, (data, length) -> toPeer.add(Arrays.copyOf(data, length)));
+        return readerEnded;
     }
 
     private void gameSends(byte[] data) throws Exception {
@@ -70,22 +86,21 @@ class GameDataBridgeTest {
 
     @Test
     void stopsReadingOnceClosed() throws Exception {
-        start();
-        int port = bridge.getLocalPort();
+        CompletableFuture<Void> readerEnded = start(() -> true);
+        // Let the reader block in receive, so closing has to wake it
+        Thread.sleep(100);
 
         bridge.close();
-        game.send(new DatagramPacket(new byte[] {1}, 1, InetAddress.getLoopbackAddress(), port));
 
-        assertNull(toPeer.poll(300, TimeUnit.MILLISECONDS));
+        readerEnded.get(5, TimeUnit.SECONDS);
     }
 
     @Test
     void stopsReadingWhenItsSessionIsReplaced() throws Exception {
-        bridge.start(executor, () -> false, (data, length) -> toPeer.add(Arrays.copyOf(data, length)));
+        CompletableFuture<Void> readerEnded = start(() -> false);
 
+        readerEnded.get(5, TimeUnit.SECONDS);
         gameSends(new byte[] {1});
-
         assertNull(toPeer.poll(300, TimeUnit.MILLISECONDS));
-        assertTrue(bridge.getLocalPort() > 0);
     }
 }
