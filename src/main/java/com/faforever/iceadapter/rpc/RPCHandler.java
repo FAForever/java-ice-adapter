@@ -2,9 +2,10 @@ package com.faforever.iceadapter.rpc;
 
 import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.FafRpcCallbacks;
+import com.faforever.iceadapter.GameConnection;
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.IceStatus;
-import com.faforever.iceadapter.gpgnet.GPGNetServer;
+import com.faforever.iceadapter.gpgnet.GpgnetMessage;
 import com.faforever.iceadapter.gpgnet.LobbyInitMode;
 import com.faforever.iceadapter.ice.CandidatesMessage;
 import com.faforever.iceadapter.ice.GameSession;
@@ -46,7 +47,7 @@ public class RPCHandler {
     private final Lock lockStatus = new ReentrantLock();
     private final AdapterConfig config;
     private final FafRpcCallbacks callbacks;
-    private final GPGNetServer gpgNetServer;
+    private final GameConnection gameConnection;
     private final IceServerRegistry iceServers;
 
     /**
@@ -101,7 +102,7 @@ public class RPCHandler {
     }
 
     public void setLobbyInitMode(String lobbyInitMode) {
-        gpgNetServer.setLobbyInitMode(LobbyInitMode.getByName(lobbyInitMode));
+        gameConnection.setLobbyInitMode(LobbyInitMode.getByName(lobbyInitMode));
         log.debug("LobbyInitMode set to {}", lobbyInitMode);
     }
 
@@ -130,7 +131,7 @@ public class RPCHandler {
     }
 
     public void sendToGpgNet(String header, Object... args) {
-        callbacks.sendToGpgNet(header, args);
+        gameConnection.send(new GpgnetMessage.FromClient(header, args));
     }
 
     public void setIceServers(List<Map<String, Object>> iceServersData) {
@@ -141,7 +142,7 @@ public class RPCHandler {
     @SneakyThrows
     public String status() {
         IceStatus.IceGPGNetState gpgpnet = new IceStatus.IceGPGNetState(
-                config.gpgnetPort(), gpgNetServer.isConnected(), gpgNetServer.getGameStateString(), "-");
+                config.gpgnetPort(), gameConnection.isConnected(), gameConnection.getGameStateString(), "-");
 
         List<IceStatus.IceRelay> relays = new ArrayList<>();
         GameSession gameSession = IceAdapter.getGameSession();
@@ -199,7 +200,7 @@ public class RPCHandler {
                 IceAdapter.getVersion(),
                 iceServers.addressCount(),
                 config.lobbyPort(),
-                gpgNetServer.getLobbyInitMode().getName(),
+                gameConnection.getLobbyInitMode().getName(),
                 new IceStatus.IceOptions(config.id(), config.login(), config.rpcPort(), config.gpgnetPort()),
                 gpgpnet,
                 relays.toArray(new IceStatus.IceRelay[relays.size()]));
