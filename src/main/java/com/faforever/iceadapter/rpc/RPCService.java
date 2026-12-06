@@ -1,12 +1,10 @@
 package com.faforever.iceadapter.rpc;
 
-import static com.faforever.iceadapter.debug.Debug.debug;
-
 import com.faforever.iceadapter.AdapterConfig;
+import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.FafRpcCallbacks;
 import com.faforever.iceadapter.GameConnection;
-import com.faforever.iceadapter.debug.Debug;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.CandidatesMessage;
 import com.faforever.iceadapter.ice.IceServerRegistry;
@@ -51,7 +49,7 @@ public class RPCService implements ClientEvents, AutoCloseable {
             client.completeExceptionally(e);
             return;
         }
-        debug().rpcStarted(client);
+        AdapterObservers.all().rpcStarted(client);
         Thread.ofPlatform()
                 .name("json-rpc-accept")
                 .start(() -> acceptClient(rpcHandler, () -> onClientLost(gameConnection, callbacks)));
@@ -79,7 +77,7 @@ public class RPCService implements ClientEvents, AutoCloseable {
         if (gameState == GameState.LAUNCHING) {
             // The connection drops the notifications from here on.
             log.warn("Lost connection to the RPC client. GameState: LAUNCHING, NOT STOPPING!");
-            Debug.showInfoWindow();
+            AdapterObservers.all().clientLostWhileGameLaunches();
         } else {
             log.info(
                     "Lost connection to the RPC client. GameState: {}, Stopping adapter...",

@@ -1,6 +1,8 @@
 package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
+import com.faforever.iceadapter.AdapterObserver;
+import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.Peer;
@@ -29,7 +31,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 
 @Slf4j
-public class DebugWindow extends Application implements Debugger {
+public class DebugWindow extends Application implements AdapterObserver {
     public static CompletableFuture<DebugWindow> INSTANCE = new CompletableFuture<>();
 
     private Parent root;
@@ -45,7 +47,7 @@ public class DebugWindow extends Application implements Debugger {
     @Override
     public void start(Stage stage) {
         INSTANCE = CompletableFuture.completedFuture(this);
-        Debug.register(this);
+        AdapterObservers.register(this);
 
         this.stage = stage;
         stage.getIcons().add(new Image("https://faforever.com/images/faf-logo.png"));
@@ -68,23 +70,35 @@ public class DebugWindow extends Application implements Debugger {
         stage.setScene(scene);
         stage.setTitle("FAF ICE adapter - Debugger - Build: %s".formatted(IceAdapter.getVersion()));
 
-        if (Debug.ENABLE_DEBUG_WINDOW) {
+        if (Debug.showDebugWindow()) {
             CompletableFuture.runAsync(
-                    () -> runOnUIThread(stage::show), Debug.executor().after(Debug.DELAY_UI_MS, TimeUnit.MILLISECONDS));
+                    () -> runOnUIThread(stage::show), Debug.executor().after(Debug.delayUiMs(), TimeUnit.MILLISECONDS));
         }
 
         log.info("Created debug window.");
 
-        if (Debug.ENABLE_INFO_WINDOW) {
+        if (Debug.showInfoWindowOnStart()) {
             CompletableFuture.runAsync(
-                    () -> runOnUIThread(() -> new InfoWindow().init()),
-                    Debug.executor().after(Debug.DELAY_UI_MS, TimeUnit.MILLISECONDS));
+                    () -> runOnUIThread(DebugWindow::showOrCreateInfoWindow),
+                    Debug.executor().after(Debug.delayUiMs(), TimeUnit.MILLISECONDS));
         }
     }
 
-    /** Creates and shows the info window in this running user interface. */
+    /** Shows the info window in this running user interface, creating it unless it exists. */
     public void openInfoWindow() {
-        runOnUIThread(() -> new InfoWindow().init());
+        runOnUIThread(DebugWindow::showOrCreateInfoWindow);
+    }
+
+    /**
+     * On the UI thread: shows the info window, or creates it if there is none yet. Every way to the info window comes
+     * here, so a request during the startup delay and the delayed start itself do not open two windows.
+     */
+    private static void showOrCreateInfoWindow() {
+        if (InfoWindow.INSTANCE != null) {
+            InfoWindow.INSTANCE.show();
+        } else {
+            new InfoWindow().init();
+        }
     }
 
     public void showWindow() {

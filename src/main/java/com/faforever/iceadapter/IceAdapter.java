@@ -1,7 +1,5 @@
 package com.faforever.iceadapter;
 
-import static com.faforever.iceadapter.debug.Debug.debug;
-
 import com.faforever.iceadapter.debug.Debug;
 import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.gpgnet.GameConnectionListener;
@@ -71,9 +69,6 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     public void start() {
         configureIce4j();
 
-        Debug.DELAY_UI_MS = config.delayUiMs();
-        Debug.ENABLE_DEBUG_WINDOW = config.debugWindow();
-        Debug.ENABLE_INFO_WINDOW = config.infoWindow();
         Debug.init(config, executor, this::close);
 
         TrayIcon.create(executor);
@@ -81,7 +76,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         gpgNetServer.init(config, rpcService, executor, this);
         rpcService.init(config, gpgNetServer, iceServers, this);
 
-        debug().startupComplete();
+        AdapterObservers.all().startupComplete();
     }
 
     @Override

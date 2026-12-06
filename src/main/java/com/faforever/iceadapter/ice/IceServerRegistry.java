@@ -1,7 +1,6 @@
 package com.faforever.iceadapter.ice;
 
-import static com.faforever.iceadapter.debug.Debug.debug;
-
+import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.telemetry.CoturnServer;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,10 +59,12 @@ public class IceServerRegistry {
         all.addAll(fromClient);
         servers.set(List.copyOf(all));
 
-        debug().updateCoturnList(fromClient.stream()
-                .flatMap(server -> Stream.concat(server.stunAddresses().stream(), server.turnAddresses().stream()))
-                .map(address -> new CoturnServer("n/a", address.getHostString(), address.getPort(), null))
-                .collect(Collectors.toSet()));
+        AdapterObservers.all()
+                .updateCoturnList(fromClient.stream()
+                        .flatMap(server ->
+                                Stream.concat(server.stunAddresses().stream(), server.turnAddresses().stream()))
+                        .map(address -> new CoturnServer("n/a", address.getHostString(), address.getPort(), null))
+                        .collect(Collectors.toSet()));
 
         log.info("Ice Servers set, total addresses: {}", addressCount());
     }

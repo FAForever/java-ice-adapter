@@ -1,8 +1,7 @@
 package com.faforever.iceadapter.gpgnet;
 
-import static com.faforever.iceadapter.debug.Debug.debug;
-
 import com.faforever.iceadapter.AdapterConfig;
+import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.GameConnection;
 import com.faforever.iceadapter.util.LockUtil;
@@ -119,7 +118,8 @@ public class GPGNetServer implements GameConnection, AutoCloseable {
                     GameState reported = gameState;
                     LockUtil.executeWithLock(
                             lockSocket,
-                            () -> debug().gameStateChanged(
+                            () -> AdapterObservers.all()
+                                    .gameStateChanged(
                                             reported,
                                             GPGNetServer.this.getGameState().orElse(null)));
                 }
@@ -220,7 +220,7 @@ public class GPGNetServer implements GameConnection, AutoCloseable {
             clientEvents.onConnectionStateChanged("Disconnected");
 
             listener.onGameConnectionLost();
-            debug().gpgnetConnectedDisconnected(false, null);
+            AdapterObservers.all().gpgnetConnectedDisconnected(false, null);
         });
     }
 
@@ -245,7 +245,7 @@ public class GPGNetServer implements GameConnection, AutoCloseable {
                     log.info("GPGNetClient has connected");
                     clientEvents.onConnectionStateChanged("Connected");
                     clientFuture.complete(client);
-                    debug().gpgnetConnectedDisconnected(true, client.getGameState());
+                    AdapterObservers.all().gpgnetConnectedDisconnected(true, client.getGameState());
 
                     // Last, so everything above sees the client before its first message is processed.
                     client.start();

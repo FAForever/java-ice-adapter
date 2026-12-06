@@ -1,8 +1,9 @@
 package com.faforever.iceadapter.util;
 
+import com.faforever.iceadapter.AdapterObserver;
+import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.debug.Debug;
-import com.faforever.iceadapter.debug.DebugWindow;
-import com.faforever.iceadapter.debug.InfoWindow;
+import com.faforever.iceadapter.ice.PeerSnapshot;
 import java.awt.AWTException;
 import java.awt.Image;
 import java.awt.SystemTray;
@@ -57,17 +58,7 @@ public class TrayIcon {
 
             @Override
             public void mousePressed(MouseEvent mouseEvent) {
-                CompletableFuture.runAsync(
-                        () -> {
-                            if (InfoWindow.INSTANCE == null) {
-                                log.info("Launching ICE adapter debug window");
-                                Debug.ENABLE_INFO_WINDOW = true;
-                                DebugWindow.launchApplication();
-                            } else {
-                                InfoWindow.INSTANCE.show();
-                            }
-                        },
-                        executor);
+                CompletableFuture.runAsync(Debug::showInfoWindow, executor);
             }
 
             @Override
@@ -85,6 +76,13 @@ public class TrayIcon {
         } catch (AWTException e) {
             log.error("Tray icon could not be added", e);
         }
+
+        AdapterObservers.register(new AdapterObserver() {
+            @Override
+            public void reconnectingAfterLoss(PeerSnapshot peer) {
+                showMessage("Reconnecting to %s (connection lost)".formatted(peer.remoteLogin()));
+            }
+        });
 
         log.info("Created tray icon");
     }

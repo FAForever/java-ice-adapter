@@ -1,5 +1,7 @@
 package com.faforever.iceadapter.debug;
 
+import com.faforever.iceadapter.AdapterObserver;
+import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.PeerSnapshot;
@@ -45,7 +47,7 @@ import org.java_websocket.handshake.ServerHandshake;
  * telemetry is disabled for the rest of the session.
  */
 @Slf4j
-public class TelemetryDebugger implements Debugger, AutoCloseable {
+public class TelemetryDebugger implements AdapterObserver, AutoCloseable {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
 
     private final String login;
@@ -70,7 +72,7 @@ public class TelemetryDebugger implements Debugger, AutoCloseable {
      */
     public TelemetryDebugger(String telemetryServer, int gameId, int playerId, String login) {
         this.login = login;
-        Debug.register(this);
+        AdapterObservers.register(this);
 
         URI uri = URI.create("%s/adapter/v1/game/%d/player/%d".formatted(telemetryServer, gameId, playerId));
         log.info(
@@ -119,7 +121,7 @@ public class TelemetryDebugger implements Debugger, AutoCloseable {
                     log.debug("Telemetry websocket error after close", ex);
                 } else if (ex instanceof ConnectException) {
                     log.error("Error connecting to Telemetry websocket", ex);
-                    Debug.remove(TelemetryDebugger.this);
+                    AdapterObservers.remove(TelemetryDebugger.this);
                 } else {
                     log.error("Error in Telemetry websocket", ex);
                 }
@@ -243,11 +245,11 @@ public class TelemetryDebugger implements Debugger, AutoCloseable {
     }
 
     /**
-     * Removes this debugger via {@link Debug#remove(Debugger)} so subsequent {@code debug().*} calls
+     * Removes this debugger via {@link AdapterObservers#remove(AdapterObserver)} so subsequent events
      * no longer reach it, drops everything queued so far and closes the websocket.
      */
     private void disable() {
-        Debug.remove(this);
+        AdapterObservers.remove(this);
         messageQueue.clear();
         closeWebsocket();
     }

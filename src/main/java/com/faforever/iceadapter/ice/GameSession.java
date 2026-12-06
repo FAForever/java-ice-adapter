@@ -1,8 +1,7 @@
 package com.faforever.iceadapter.ice;
 
-import static com.faforever.iceadapter.debug.Debug.debug;
-
 import com.faforever.iceadapter.AdapterConfig;
+import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.util.AdapterExecutor;
 import java.util.Map;
@@ -62,7 +61,7 @@ public class GameSession {
         }
         Peer peer = new Peer(this, remotePlayerId, remotePlayerLogin, offer, preferredPort);
         peers.put(remotePlayerId, peer);
-        debug().connectToPeer(remotePlayerId, remotePlayerLogin, offer);
+        AdapterObservers.all().connectToPeer(remotePlayerId, remotePlayerLogin, offer);
         return peer.getLocalPort();
     }
 
@@ -73,7 +72,7 @@ public class GameSession {
         Peer removedPeer = peers.remove(remotePlayerId);
         if (removedPeer != null) {
             removedPeer.close();
-            debug().disconnectFromPeer(remotePlayerId);
+            AdapterObservers.all().disconnectFromPeer(remotePlayerId);
         }
         // TODO: still testing connectivity and reporting disconnect via rpc, why???
         // TODO: still attempting to ICE
