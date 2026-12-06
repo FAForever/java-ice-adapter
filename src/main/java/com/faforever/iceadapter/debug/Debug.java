@@ -1,6 +1,8 @@
 package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
+import com.faforever.iceadapter.AdapterObserver;
+import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.util.AdapterExecutor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.CompletableFuture;
@@ -9,14 +11,8 @@ import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public class Debug {
-    // TODO
-    public static boolean ENABLE_DEBUG_WINDOW_LOG_TEXT_AREA =
-            false; // disabled as this causes high memory and cpu load, should be replaced by limiting the number of
-    // lines in the text area
-
-    public static boolean ENABLE_DEBUG_WINDOW = false;
-    public static boolean ENABLE_INFO_WINDOW = false;
-    public static int DELAY_UI_MS = 0; // delays the launch of the user interface by X ms
+    /** Whether the info window was asked for after the start ({@code --info-window} asks for it at the start). */
+    private static volatile boolean infoWindowRequested = false;
 
     /**
      * The adapter's settings, for the windows: JavaFX creates them itself, so they cannot be handed the settings.
@@ -31,27 +27,23 @@ public class Debug {
 
     private static TelemetryDebugger telemetryDebugger;
 
-    private static final DebugFacade debugFacade = new DebugFacade();
-
-    public static void register(Debugger debugger) {
-        debugFacade.add(debugger);
-    }
-
-    public static void remove(Debugger debugger) {
-        debugFacade.remove(debugger);
-    }
-
     public static void init(AdapterConfig config, AdapterExecutor executor, IntConsumer shutdown) {
         Debug.config = config;
         Debug.executor = executor;
         Debug.shutdown = shutdown;
         telemetryDebugger =
                 new TelemetryDebugger(config.telemetryServer(), config.gameId(), config.id(), config.login());
+        AdapterObservers.register(new AdapterObserver() {
+            @Override
+            public void clientLostWhileGameLaunches() {
+                showInfoWindow();
+            }
+        });
 
         // Debugger window is started and set to debugFuture when either window is requested as the info window can be
         // used to open the debug window
         // This is not used anymore as the debug window is started and hidden in case it is requested via the tray icon
-        if (!ENABLE_DEBUG_WINDOW && !ENABLE_INFO_WINDOW) {
+        if (!config.debugWindow() && !config.infoWindow()) {
             return;
         }
 
@@ -70,7 +62,7 @@ public class Debug {
             InfoWindow.INSTANCE.show();
             return;
         }
-        ENABLE_INFO_WINDOW = true;
+        infoWindowRequested = true;
         DebugWindow debugWindow = DebugWindow.INSTANCE.getNow(null);
         if (debugWindow != null) {
             // The user interface already runs for the debug window, and can only be launched once.
@@ -121,8 +113,19 @@ public class Debug {
         return config;
     }
 
-    public static Debugger debug() {
-        return debugFacade;
+    /** Whether the user interface, when it starts, opens the debug window. */
+    static boolean showDebugWindow() {
+        return config.debugWindow();
+    }
+
+    /** Whether the user interface, when it starts, opens the info window. */
+    static boolean showInfoWindowOnStart() {
+        return config.infoWindow() || infoWindowRequested;
+    }
+
+    /** How long the user interface waits before it shows its windows ({@code --delay-ui}). */
+    static int delayUiMs() {
+        return config.delayUiMs();
     }
 
     public static boolean isJavaFxSupported() {

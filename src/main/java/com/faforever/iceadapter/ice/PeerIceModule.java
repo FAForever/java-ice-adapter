@@ -1,14 +1,13 @@
 package com.faforever.iceadapter.ice;
 
-import static com.faforever.iceadapter.debug.Debug.debug;
 import static com.faforever.iceadapter.ice.IceState.*;
 
+import com.faforever.iceadapter.AdapterObserver;
+import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.IceAdapter;
-import com.faforever.iceadapter.debug.Debugger;
 import com.faforever.iceadapter.util.AdapterExecutor;
 import com.faforever.iceadapter.util.SerialExecutor;
-import com.faforever.iceadapter.util.TrayIcon;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.time.Duration;
@@ -446,7 +445,7 @@ public class PeerIceModule {
         }
 
         if (previousState == CONNECTED) {
-            TrayIcon.showMessage("Reconnecting to %s (connection lost)".formatted(this.peer.getRemoteLogin()));
+            reportToDiagnostics(observer -> observer.reconnectingAfterLoss(peer.snapshot()));
         }
 
         ReconnectPolicy.delayAfterLoss(previousState, peer.isLocalOffer())
@@ -685,9 +684,9 @@ public class PeerIceModule {
     }
 
     /** Hands an event to the diagnostics; a failure there is logged and never stops the connection's state changes. */
-    private void reportToDiagnostics(Consumer<Debugger> event) {
+    private void reportToDiagnostics(Consumer<AdapterObserver> event) {
         try {
-            event.accept(debug());
+            event.accept(AdapterObservers.all());
         } catch (RuntimeException e) {
             log.error("{} Error while reporting to the diagnostics", getLogPrefix(), e);
         }

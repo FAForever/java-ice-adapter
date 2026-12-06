@@ -13,6 +13,9 @@ import org.slf4j.LoggerFactory;
 
 @Slf4j
 public class DebugWindowController {
+    // Off: the text area holds every log line, which costs a lot of memory and CPU; it should keep only the last ones
+    private static final boolean LOG_TEXT_AREA = false;
+
     public static DebugWindowController INSTANCE;
 
     public HBox genericInfo;
@@ -61,7 +64,7 @@ public class DebugWindowController {
 
     @FXML
     private void initialize() {
-        if (Debug.ENABLE_DEBUG_WINDOW_LOG_TEXT_AREA) {
+        if (LOG_TEXT_AREA) {
             ((TextAreaLogAppender)
                             ((ch.qos.logback.classic.Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME))
                                     .getAppender("TEXTAREA"))
