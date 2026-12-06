@@ -4,6 +4,39 @@
 
 - `check` fails on `spotlessCheck`, so run `./gradlew spotlessApply` before committing.
 
+## Code layout (`com.faforever.iceadapter`)
+
+| Package | Holds |
+|---|---|
+| `app` | `Main` (command line) and `IceAdapter`, which builds and wires everything |
+| `config` | `AdapterConfig`, `IceOptions` |
+| `model` | Plain values shared across packages: candidates messages, `PeerSnapshot`, `IceState`, `GameState`, `GpgnetMessage`, `Version`, ... |
+| `port` | Interfaces between the parts: `ClientEvents`, `GameConnection`, `FafRpcCallbacks`, `AdapterObserver(s)`, `AdapterControl`, ... |
+| `client` | JSON-RPC server for the FAF client (`RPCService`, `RPCHandler`) |
+| `game` | GPGNet server for the game (`GPGNetServer`) |
+| `peer` | One connection per remote player: `GameSession`, `Peer`, `PeerIceModule`, `GameDataBridge`, `WireProtocol`, ... |
+| `ice4j` | Everything that drives ice4j: `IceAttempt`, `CandidateUtil`, harvesters, TURN refresh, `IceServer(Registry)` |
+| `diagnostics` | Debug and info windows, tray icon, telemetry (`diagnostics.telemetry`); they watch via `AdapterObserver` and act (reconnect a peer, stop) via `AdapterControl` |
+| `util` | Executors and small helpers without dependencies on the rest |
+
+Dependencies point one way (computed from the imports):
+
+```
+app          -> everything
+client       -> config, ice4j, model, port
+diagnostics  -> config, model, port, util
+game         -> config, model, port, util
+peer         -> config, ice4j, model, port, util
+ice4j        -> model, port, util
+config       -> util
+port         -> model
+model, util  -> nothing of the adapter
+```
+
+So `config` and `util` may be used from anywhere below `app`, `model` and `port` by everything, and no package
+cycles. Only `app` imports `diagnostics`, to start the windows and the tray icon; the rest of the adapter reports
+through `AdapterObservers` and is controlled through `AdapterControl`.
+
 ## Integration tests (`src/integrationTest`, package `com.faforever.iceadapter.it`)
 
 The tests start the real adapter jar (`shadowJar`) and faf-test-harness mock games (`downloadMockGame`)

@@ -3,7 +3,18 @@
  A P2P connection proxy for Supreme Commander: Forged Alliance using [ICE](https://en.wikipedia.org/wiki/Interactive_Connectivity_Establishment).
 
 ## Building
-Build the project using gradle from the provided wrapper (Java 21 required).
+Build the project using gradle from the provided wrapper (Java 25 required).
+
+## Code structure
+The adapter lives in `com.faforever.iceadapter`:
+
+- `app`: the entry point (`Main`) and `IceAdapter`, which builds the parts and wires them together
+- `client`: the JSON-RPC server the FAF client talks to
+- `game`: the GPGNet server the game talks to
+- `peer`: one connection per remote player, from the game's UDP socket to the ICE connection
+- `ice4j`: the code that drives [ice4j](https://github.com/jitsi/ice4j) (gathering, connectivity checks, TURN)
+- `diagnostics`: debug and info windows, tray icon and telemetry; they watch the adapter and can ask it to reconnect a peer or stop
+- `config`, `model`, `port`, `util`: settings, shared values, the interfaces between the parts, helpers
 
 ## JSONRPC Protocol
 The `faf-ice-adapter` is controlled using a bi-directional [JSON-RPC](http://www.jsonrpc.org/specification) interface over TCP.
