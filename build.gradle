@@ -67,7 +67,7 @@ shadowJar {
 
     getArchiveFileName().set("faf-ice-adapter-${version}-${plattformSuffix}.jar")
     manifest {
-        attributes 'Main-Class': 'com.faforever.iceadapter.IceAdapter'
+        attributes 'Main-Class': 'com.faforever.iceadapter.Main'
     }
 }
 

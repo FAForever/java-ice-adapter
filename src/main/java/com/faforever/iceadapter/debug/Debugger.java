@@ -15,13 +15,19 @@ public interface Debugger {
 
     void gpgnetStarted();
 
-    void gpgnetConnectedDisconnected();
+    /**
+     * @param connected whether a game is connected now
+     * @param gameState the connected game's state, or {@code null} without a game
+     */
+    void gpgnetConnectedDisconnected(boolean connected, GameState gameState);
 
     /**
      * @param gameState the state the game reported, passed in rather than read back from the GPGNetServer, which may
      *                  already have dropped or replaced the client that reported it
+     * @param currentGameState the state of the game connected now, or {@code null} without a game: not the reported
+     *                         one when a replaced game reported it
      */
-    void gameStateChanged(GameState gameState);
+    void gameStateChanged(GameState gameState, GameState currentGameState);
 
     void connectToPeer(int id, String login, boolean localOffer);
 

@@ -23,7 +23,7 @@ class DebugFacadeTest {
         facade.add(failing);
         facade.add(after);
 
-        assertDoesNotThrow(() -> facade.gameStateChanged(GameState.LOBBY));
+        assertDoesNotThrow(() -> facade.gameStateChanged(GameState.LOBBY, GameState.LOBBY));
 
         assertEquals(List.of(GameState.LOBBY), before.states);
         assertEquals(List.of(GameState.LOBBY), after.states);
@@ -38,7 +38,7 @@ class DebugFacadeTest {
         }
 
         @Override
-        public void gameStateChanged(GameState gameState) {
+        public void gameStateChanged(GameState gameState, GameState currentGameState) {
             if (fail) {
                 throw new IllegalStateException("debugger broke");
             }
@@ -55,7 +55,7 @@ class DebugFacadeTest {
         public void gpgnetStarted() {}
 
         @Override
-        public void gpgnetConnectedDisconnected() {}
+        public void gpgnetConnectedDisconnected(boolean connected, GameState gameState) {}
 
         @Override
         public void connectToPeer(int id, String login, boolean localOffer) {}
