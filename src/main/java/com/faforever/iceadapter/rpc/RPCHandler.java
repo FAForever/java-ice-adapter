@@ -185,10 +185,7 @@ public class RPCHandler {
                                             -1.0);
 
                             return new IceStatus.IceRelay(
-                                    peer.getRemoteId(),
-                                    peer.getRemoteLogin(),
-                                    peer.getFaSocket().getLocalPort(),
-                                    iceRelayICEState);
+                                    peer.getRemoteId(), peer.getRemoteLogin(), peer.getLocalPort(), iceRelayICEState);
                         })
                         .forEach(relays::add);
             } finally {
