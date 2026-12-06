@@ -6,14 +6,11 @@ import static com.faforever.iceadapter.ice.IceState.*;
 import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.util.AdapterExecutor;
-import com.faforever.iceadapter.util.AgentUtil;
-import com.faforever.iceadapter.util.CandidateUtil;
 import com.faforever.iceadapter.util.LockUtil;
 import com.faforever.iceadapter.util.TrayIcon;
 import java.io.IOException;
 import java.net.DatagramPacket;
-import java.net.DatagramSocket;
-import java.net.SocketException;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -24,22 +21,12 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.ice4j.TransportAddress;
 import org.ice4j.ice.*;
-import org.ice4j.ice.harvest.StunCandidateHarvester;
-import org.ice4j.security.LongTermCredential;
-import org.ice4j.socket.DelegatingDatagramSocket;
 import org.ice4j.socket.IceSocketWrapper;
 
 @Getter
 @Slf4j
 public class PeerIceModule {
-    private static final int SOCKET_BUFFER_SIZE = 2 * 1024 * 1024; // 2 MB
-
-    static {
-        DelegatingDatagramSocket.setDefaultReceiveBufferSize(SOCKET_BUFFER_SIZE);
-    }
-
-    private static final int MINIMUM_PORT =
-            6112; // PORT (range +1000) to be used by ICE for communicating, each peer needs a seperate port
+    private static final Duration CONNECTIVITY_TIMEOUT = Duration.ofSeconds(15);
 
     // How long the offerer waits for an answer: the first wait, and the longest any wait gets. The answer takes the
     // signalling round trip through the lobby server plus the answerer's gathering, so a slow server or a far-away
@@ -54,9 +41,8 @@ public class PeerIceModule {
     private final IceServerRegistry iceServers;
     private final AdapterExecutor executor;
 
-    private Agent agent;
-    private IceMediaStream mediaStream;
-    private Component component;
+    // The current attempt to connect, null while there is none
+    private volatile IceAttempt attempt;
 
     private volatile IceState iceState = NEW;
     private volatile boolean connected = false;
@@ -112,16 +98,16 @@ public class PeerIceModule {
         debug().peerStateChanged(this.peer);
     }
 
-    private void applySocketBuffers(DatagramSocket socket) {
-        if (socket == null) {
-            return;
-        }
-        try {
-            socket.setReceiveBufferSize(SOCKET_BUFFER_SIZE);
-            socket.setSendBufferSize(SOCKET_BUFFER_SIZE);
-        } catch (SocketException e) {
-            log.warn("{} Could not set buffer size on socket", getLogPrefix(), e);
-        }
+    /** The current attempt's agent, null while there is none; for diagnostics. */
+    public Agent getAgent() {
+        IceAttempt current = attempt;
+        return current == null ? null : current.agent();
+    }
+
+    /** The current attempt's component, null until it has gathered; for diagnostics. */
+    public Component getComponent() {
+        IceAttempt current = attempt;
+        return current == null ? null : current.component();
     }
 
     /**
@@ -145,23 +131,20 @@ public class PeerIceModule {
             setState(GATHERING);
             log.info("{} Initiating ICE for peer", getLogPrefix());
 
-            createAgent();
+            startAttempt();
             gatherCandidates();
         });
     }
 
     /**
-     * Creates an agent and media stream for handling the ICE
+     * Replaces the current attempt with a new one
      */
-    private void createAgent() {
-        if (agent != null) {
-            AgentUtil.free(agent, mediaStream);
+    private void startAttempt() {
+        if (attempt != null) {
+            attempt.close();
         }
 
-        agent = new Agent();
-        agent.setControlling(peer.isLocalOffer());
-
-        mediaStream = agent.createMediaStream("faData");
+        attempt = new IceAttempt(peer.isLocalOffer(), getLogPrefix());
     }
 
     /**
@@ -170,51 +153,16 @@ public class PeerIceModule {
     private void gatherCandidates() {
         log.info("{} Gathering ice candidates", getLogPrefix());
 
+        IceAttempt current = attempt;
+
         // One snapshot for STUN and TURN, even if the client sets new servers meanwhile
         List<IceServer> allIceServers = iceServers.get();
 
-        // For STUN all servers are relevant (latency is not an issue)
-        allIceServers.stream().flatMap(s -> s.stunAddresses().stream()).forEach(address -> {
-            log.info("{} Add STUN harvester for {}", getLogPrefix(), address.getHostName());
-            agent.addCandidateHarvester(new StunCandidateHarvester(address));
-        });
-
-        // TURN is latency sensitive
-        getViableIceServers(allIceServers)
-                .forEach(iceServer -> iceServer.turnAddresses().forEach(address -> {
-                    var harvester = new GuardedTurnCandidateHarvester(
-                            address, new LongTermCredential(iceServer.turnUsername(), iceServer.turnCredential()));
-                    log.info("{} Add TURN harvester for {}", getLogPrefix(), address.getHostName());
-                    agent.addCandidateHarvester(harvester);
-                }));
-
-        CompletableFuture<Void> gatheringFuture = CompletableFuture.runAsync(
-                () -> {
-                    try {
-                        component = agent.createComponent(
-                                mediaStream,
-                                MINIMUM_PORT
-                                        + (int) (ThreadLocalRandom.current().nextDouble() * 999.0),
-                                MINIMUM_PORT,
-                                MINIMUM_PORT + 1000);
-                        applySocketBuffers(component.getSocket());
-                        applySocketBuffers(component.getComponentSocket());
-                    } catch (IOException e) {
-                        throw new RuntimeException(e);
-                    }
-                },
-                executor);
-
-        CompletableFuture.runAsync(
-                () -> {
-                    if (!gatheringFuture.isDone()) {
-                        gatheringFuture.cancel(true);
-                    }
-                },
-                executor.after(5000, TimeUnit.MILLISECONDS));
+        // For STUN all servers are relevant (latency is not an issue), TURN is latency sensitive
+        current.addHarvesters(allIceServers, getViableIceServers(allIceServers));
 
         try {
-            gatheringFuture.join();
+            current.gather(executor);
         } catch (CompletionException e) {
             // Completed exceptionally
             log.error("{} Error while creating stream component/gathering candidates", getLogPrefix(), e);
@@ -226,19 +174,11 @@ public class PeerIceModule {
             CompletableFuture.runAsync(this::onConnectionLost, executor);
             return;
         }
-        for (LocalCandidate candidate : component.getLocalCandidates()) {
-            applySocketBuffers(candidate.getDatagramSocket());
-        }
 
         // Every attempt offers every kind of candidate: ICE prefers a direct pair and falls back to TURN only when
         // none works. Dropping kinds after a reconnect would leave a match on TURN after one hiccup.
-        CandidatesMessage localCandidatesMessage = CandidateUtil.packCandidates(
-                peer.getConfig().id(),
-                peer.getRemoteId(),
-                agent,
-                component,
-                candidatePolicy,
-                getLogPrefix() + " our candidates");
+        CandidatesMessage localCandidatesMessage =
+                current.localCandidates(peer.getConfig().id(), peer.getRemoteId(), candidatePolicy);
         log.debug(
                 "{} Sending own candidates to {}, offered candidates: {}",
                 getLogPrefix(),
@@ -361,13 +301,7 @@ public class PeerIceModule {
 
                         setState(CHECKING);
 
-                        CandidateUtil.unpackCandidates(
-                                remoteCandidatesMessage,
-                                agent,
-                                component,
-                                mediaStream,
-                                candidatePolicy,
-                                getLogPrefix() + " their candidates");
+                        attempt.addRemoteCandidates(remoteCandidatesMessage, candidatePolicy);
 
                         startIce();
                     },
@@ -380,41 +314,32 @@ public class PeerIceModule {
      */
     private void startIce() {
         log.debug("{} Starting ICE for peer {}", getLogPrefix(), peer.getRemoteId());
-        agent.startConnectivityEstablishment();
+        IceAttempt current = attempt;
 
-        // Wait for termination/completion of the agent
-        long iceStartTime = System.currentTimeMillis();
-        while (!Thread.currentThread().isInterrupted()
-                && agent.getState()
-                        != IceProcessingState
-                                .COMPLETED) { // TODO include more?, maybe stop on COMPLETED, is that to early?
-            try {
-                Thread.sleep(20);
-            } catch (InterruptedException e) {
-                log.error("{} Interrupted while waiting for ICE", getLogPrefix(), e);
+        switch (current.connect(CONNECTIVITY_TIMEOUT)) {
+            case CONNECTED -> {}
+            case INTERRUPTED, FAILED -> {
                 onConnectionLost();
                 return;
             }
-
-            if (agent.getState() == IceProcessingState.FAILED) { // TODO null pointer due to no agent?
-                onConnectionLost();
-                return;
-            }
-
-            if (System.currentTimeMillis() - iceStartTime > 15_000) {
+            case TIMED_OUT -> {
                 log.error("{} ABORTING ICE DUE TO TIMEOUT", getLogPrefix());
                 onConnectionLost();
                 return;
             }
+            case CLOSED -> {
+                return;
+            }
         }
 
+        CandidatePair selectedPair = current.selectedPair();
         log.debug(
                 "{} ICE terminated, connected, selected candidate pair: {} <-> {}",
                 getLogPrefix(),
-                component.getSelectedPair().getLocalCandidate().getType().toString(),
-                component.getSelectedPair().getRemoteCandidate().getType().toString());
+                selectedPair.getLocalCandidate().getType().toString(),
+                selectedPair.getRemoteCandidate().getType().toString());
 
-        selectDataPath(component.getSelectedPair());
+        selectDataPath(current, selectedPair);
 
         // We are connected
         connected = true;
@@ -422,13 +347,12 @@ public class PeerIceModule {
         clientEvents.onConnected(peer.getConfig().id(), peer.getRemoteId(), true);
         setState(CONNECTED);
 
-        if (component.getSelectedPair() != null && component.getSelectedPair().getLocalCandidate() != null) {
-            applySocketBuffers(component.getSelectedPair().getLocalCandidate().getDatagramSocket());
+        if (selectedPair.getLocalCandidate() != null) {
+            current.applySocketBuffers(selectedPair.getLocalCandidate().getDatagramSocket());
         }
 
-        if (component.getSelectedPair().getLocalCandidate().getType() == CandidateType.RELAYED_CANDIDATE) {
-            turnRefreshModule = new PeerTurnRefreshModule(
-                    this, (RelayedCandidate) component.getSelectedPair().getLocalCandidate());
+        if (selectedPair.getLocalCandidate().getType() == CandidateType.RELAYED_CANDIDATE) {
+            turnRefreshModule = new PeerTurnRefreshModule(this, (RelayedCandidate) selectedPair.getLocalCandidate());
         }
 
         if (peer.isLocalOffer()) {
@@ -500,7 +424,7 @@ public class PeerIceModule {
      * @param length
      */
     void onFaDataReceived(byte[] faData, int length) {
-        if (!connected || component == null) {
+        if (!connected || getComponent() == null) {
             peer.getTraffic().droppedNotConnected();
             return;
         }
@@ -519,7 +443,7 @@ public class PeerIceModule {
      * the pair nominated first instead of the selected one. Revisit once the adapter uses an ice4j version that
      * fixes it.
      */
-    private void selectDataPath(CandidatePair selected) {
+    private void selectDataPath(IceAttempt current, CandidatePair selected) {
         LocalCandidate local = selected.getLocalCandidate();
         LocalCandidate base = local.getBase() != null ? local.getBase() : local;
         IceSocketWrapper socket = switch (base) {
@@ -537,7 +461,7 @@ public class PeerIceModule {
         }
 
         // ice4j's own choice, logged so that a mismatch shows how often it would have sent on the wrong pair.
-        Object componentLocal = component.getComponentSocket().getLocalSocketAddress();
+        Object componentLocal = current.component().getComponentSocket().getLocalSocketAddress();
         if (componentLocal != null && !componentLocal.equals(socket.getLocalSocketAddress())) {
             log.warn(
                     "{} ice4j's component socket would have sent from {}, not from the selected pair's {}",
@@ -558,6 +482,7 @@ public class PeerIceModule {
      * @param length
      */
     void sendViaIce(byte[] data, int offset, int length) {
+        Component component = getComponent();
         if (connected && component != null) {
             try {
                 IceSocketWrapper socket = dataSocket;
@@ -581,7 +506,8 @@ public class PeerIceModule {
      */
     public void listener() {
         log.debug("{} Now forwarding data from ICE to FA for peer", getLogPrefix());
-        Component localComponent = component;
+        IceAttempt localAttempt = attempt;
+        Component localComponent = localAttempt.component();
 
         byte[] data = new byte
                 [65536]; // 64KiB = UDP MTU, in practice due to ethernet frames being <= 1500 B, this is often not used
@@ -625,7 +551,7 @@ public class PeerIceModule {
 
             } catch (IOException e) { // TODO: nullpointer from localComponent.xxxx????
                 log.warn("{} Error while reading from ICE adapter", getLogPrefix(), e);
-                if (component == localComponent) {
+                if (attempt == localAttempt) {
                     onConnectionLost();
                 }
                 return;
@@ -671,11 +597,9 @@ public class PeerIceModule {
             setState(DISCONNECTED);
         }
 
-        if (agent != null) {
-            AgentUtil.free(agent, mediaStream);
-            agent = null;
-            mediaStream = null;
-            component = null;
+        if (attempt != null) {
+            attempt.close();
+            attempt = null;
         }
 
         debug().peerStateChanged(this.peer);
