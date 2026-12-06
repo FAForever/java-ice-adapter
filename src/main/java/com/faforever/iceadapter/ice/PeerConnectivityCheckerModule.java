@@ -3,8 +3,6 @@ package com.faforever.iceadapter.ice;
 import static com.faforever.iceadapter.debug.Debug.debug;
 
 import com.faforever.iceadapter.util.LockUtil;
-import com.google.common.primitives.Longs;
-import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -86,14 +84,13 @@ public class PeerConnectivityCheckerModule {
     void echoReceived(byte[] data, int offset, int length) {
         echosReceived++;
 
-        if (length != 9) {
+        if (!WireProtocol.isValidEcho(length)) {
             log.trace("Received echo of wrong length, length: {}", length);
             invalidEchosReceived++;
             return;
         }
 
-        int rtt =
-                (int) (System.currentTimeMillis() - Longs.fromByteArray(Arrays.copyOfRange(data, offset + 1, length)));
+        int rtt = (int) (System.currentTimeMillis() - WireProtocol.echoSentAtMillis(data, offset));
         if (averageRTT == 0) {
             averageRTT = rtt;
         } else {
@@ -112,11 +109,7 @@ public class PeerConnectivityCheckerModule {
             log.trace("Running connectivity checker");
 
             Peer peer = ice.getPeer();
-            byte[] data = new byte[9];
-            data[0] = 'e';
-
-            // Copy current time (long, 8 bytes) into array after leading prefix indicating echo
-            System.arraycopy(Longs.toByteArray(System.currentTimeMillis()), 0, data, 1, 8);
+            byte[] data = WireProtocol.encodeEcho(System.currentTimeMillis());
 
             ice.sendViaIce(data, 0, data.length);
 

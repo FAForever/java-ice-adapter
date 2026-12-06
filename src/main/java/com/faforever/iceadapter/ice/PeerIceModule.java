@@ -500,13 +500,11 @@ public class PeerIceModule {
      * @param length
      */
     void onFaDataReceived(byte[] faData, int length) {
-        byte[] data = new byte[length + 1];
-        data[0] = 'd';
-        System.arraycopy(faData, 0, data, 1, length);
         if (!connected || component == null) {
             peer.getTraffic().droppedNotConnected();
             return;
         }
+        byte[] data = WireProtocol.encodeData(faData, length);
         sendViaIce(data, 0, data.length);
         peer.getTraffic().sentViaIce();
     }
@@ -604,23 +602,25 @@ public class PeerIceModule {
                     continue;
                 }
 
-                if (data[0] == 'd') {
-                    // Received data
-                    peer.getTraffic().receivedViaIce();
-                    peer.onIceDataReceived(data, 1, packet.getLength() - 1);
-                } else if (data[0] == 'e') {
-                    // Received echo req/res
-                    if (peer.isLocalOffer()) {
-                        connectivityChecker.echoReceived(data, 0, packet.getLength());
-                    } else {
-                        sendViaIce(data, 0, packet.getLength()); // Turn around, send echo back
+                switch (WireProtocol.typeOf(data)) {
+                    case DATA -> {
+                        peer.getTraffic().receivedViaIce();
+                        peer.onIceDataReceived(
+                                data, WireProtocol.DATA_OFFSET, packet.getLength() - WireProtocol.DATA_OFFSET);
                     }
-                } else {
-                    log.warn(
-                            "{} Received invalid packet, first byte: 0x{}, length: {}",
-                            getLogPrefix(),
-                            data[0],
-                            packet.getLength());
+                    case ECHO -> {
+                        if (peer.isLocalOffer()) {
+                            connectivityChecker.echoReceived(data, 0, packet.getLength());
+                        } else {
+                            sendViaIce(data, 0, packet.getLength()); // Turn around, send echo back
+                        }
+                    }
+                    case UNKNOWN ->
+                        log.warn(
+                                "{} Received invalid packet, first byte: 0x{}, length: {}",
+                                getLogPrefix(),
+                                data[0],
+                                packet.getLength());
                 }
 
             } catch (IOException e) { // TODO: nullpointer from localComponent.xxxx????
