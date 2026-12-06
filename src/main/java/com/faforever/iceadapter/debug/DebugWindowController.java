@@ -49,7 +49,7 @@ public class DebugWindowController {
     public DebugWindowController() {}
 
     public void onKillAdapterClicked(ActionEvent actionEvent) {
-        IceAdapter.close(337);
+        Debug.stopAdapter(337);
     }
 
     public void reconnectToPeer(DebugWindow.DebugPeer peer) {

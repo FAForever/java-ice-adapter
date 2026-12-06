@@ -2,7 +2,6 @@ package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.IceAdapter;
-import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.Peer;
 import com.faforever.iceadapter.ice.PeerConnectivityCheckerModule;
@@ -152,19 +151,17 @@ public class DebugWindow extends Application implements Debugger {
     }
 
     @Override
-    public void gpgnetConnectedDisconnected() {
+    public void gpgnetConnectedDisconnected(boolean connected, GameState gameState) {
         runOnUIThread(() -> {
-            controller.gpgnetServerStatus.setText(
-                    "GPGNetClient: %s".formatted(GPGNetServer.isConnected() ? "connected" : "-"));
-            showGameState(GPGNetServer.getGameState().map(GameState::getName).orElse("-"));
+            controller.gpgnetServerStatus.setText("GPGNetClient: %s".formatted(connected ? "connected" : "-"));
+            showGameState(gameState == null ? "-" : gameState.getName());
         });
     }
 
     @Override
-    public void gameStateChanged(GameState gameState) {
+    public void gameStateChanged(GameState gameState, GameState currentGameState) {
         // Show the current client's state, not the reported one: a replaced client may still report its last state.
-        runOnUIThread(() -> showGameState(
-                GPGNetServer.getGameState().map(GameState::getName).orElse("-")));
+        runOnUIThread(() -> showGameState(currentGameState == null ? "-" : currentGameState.getName()));
     }
 
     private void showGameState(String gameState) {

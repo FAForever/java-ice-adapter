@@ -4,6 +4,7 @@ import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.IceAdapter;
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.IntConsumer;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -22,6 +23,9 @@ public class Debug {
      */
     private static volatile AdapterConfig config;
 
+    /** Stops the adapter with the given exit status, for the windows' kill buttons. */
+    private static volatile IntConsumer shutdown = status -> {};
+
     private static TelemetryDebugger telemetryDebugger;
 
     private static final DebugFacade debugFacade = new DebugFacade();
@@ -34,8 +38,9 @@ public class Debug {
         debugFacade.remove(debugger);
     }
 
-    public static void init(AdapterConfig config) {
+    public static void init(AdapterConfig config, IntConsumer shutdown) {
         Debug.config = config;
+        Debug.shutdown = shutdown;
         telemetryDebugger =
                 new TelemetryDebugger(config.telemetryServer(), config.gameId(), config.id(), config.login());
 
@@ -96,6 +101,11 @@ public class Debug {
             telemetryDebugger.close();
             telemetryDebugger = null;
         }
+    }
+
+    /** Stops the adapter, as asked for in one of the windows. */
+    public static void stopAdapter(int status) {
+        shutdown.accept(status);
     }
 
     public static AdapterConfig config() {

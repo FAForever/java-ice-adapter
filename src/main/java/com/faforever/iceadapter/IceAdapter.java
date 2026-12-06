@@ -4,6 +4,7 @@ import static com.faforever.iceadapter.debug.Debug.debug;
 
 import com.faforever.iceadapter.debug.Debug;
 import com.faforever.iceadapter.gpgnet.GPGNetServer;
+import com.faforever.iceadapter.gpgnet.GameConnectionListener;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.GameSession;
 import com.faforever.iceadapter.ice.PeerIceModule;
@@ -13,33 +14,26 @@ import com.faforever.iceadapter.util.LockUtil;
 import com.faforever.iceadapter.util.NetworkAdapters;
 import com.faforever.iceadapter.util.TrayIcon;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.slf4j.Slf4j;
 import org.ice4j.ice.AgentConfig;
 import org.ice4j.ice.harvest.HarvestConfig;
-import picocli.CommandLine;
 
-@CommandLine.Command(
-        name = "faf-ice-adapter",
-        mixinStandardHelpOptions = true,
-        usageHelpAutoWidth = true,
-        description = "An ice (RFC 5245) based network bridge between FAF client and ForgedAlliance.exe")
+/**
+ * The adapter: builds the servers from its settings, wires them together and reacts to the client's calls and to the
+ * game's connection.
+ */
 @Slf4j
-public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallbacks {
-    private static IceAdapter INSTANCE;
-    private static String VERSION = "SNAPSHOT";
+public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectionListener {
+    private static final String VERSION = Optional.ofNullable(
+                    IceAdapter.class.getPackage().getImplementationVersion())
+            .orElse("SNAPSHOT");
+    // Still static until the executor and the session are handed around too
+    private static final ExecutorService EXECUTOR = ExecutorHolder.getExecutor();
     private static volatile GameSession GAME_SESSION;
-
-    @CommandLine.ArgGroup(exclusive = false)
-    private IceOptions iceOptions;
-
-    private AdapterConfig config;
-    private GPGNetServer gpgNetServer;
-    private RPCService rpcService;
-
-    private final ExecutorService executor = ExecutorHolder.getExecutor();
     private static final Lock lockGameSession = new ReentrantLock();
 
     /**
@@ -49,8 +43,12 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
      */
     static final int MAX_CHECK_LIST_SIZE = 500;
 
-    public static void main(String[] args) {
-        new CommandLine(new IceAdapter()).setUnmatchedArgumentsAllowed(true).execute(args);
+    private final AdapterConfig config;
+    private final GPGNetServer gpgNetServer = new GPGNetServer();
+    private final RPCService rpcService = new RPCService();
+
+    public IceAdapter(AdapterConfig config) {
+        this.config = config;
     }
 
     /** Before anything else touches ice4j: it reads its configuration once. */
@@ -67,31 +65,18 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
                 HarvestConfig.config.getBlockedInterfaces());
     }
 
-    @Override
-    public Integer call() {
-        INSTANCE = this;
-
-        start();
-        return 0;
-    }
-
     public void start() {
-        determineVersion();
-        log.info("Version: {}", VERSION);
-        config = AdapterConfig.from(iceOptions);
         configureIce4j();
 
         Debug.DELAY_UI_MS = config.delayUiMs();
         Debug.ENABLE_DEBUG_WINDOW = config.debugWindow();
         Debug.ENABLE_INFO_WINDOW = config.infoWindow();
-        Debug.init(config);
+        Debug.init(config, this::close);
 
         TrayIcon.create();
 
         PeerIceModule.setForceRelay(config.forceRelay());
-        gpgNetServer = new GPGNetServer();
-        rpcService = new RPCService();
-        gpgNetServer.init(config, rpcService);
+        gpgNetServer.init(config, rpcService, this);
         rpcService.init(config, gpgNetServer, this);
 
         PeerIceModule.setRpcService(rpcService);
@@ -154,7 +139,8 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
      * Triggered by losing gpgnet connection to FA.
      * Closes the active Game/ICE session
      */
-    public static void onFAShutdown() {
+    @Override
+    public void onGameConnectionLost() {
         LockUtil.executeWithLock(lockGameSession, () -> {
             if (GAME_SESSION != null) {
                 log.info("FA SHUTDOWN, closing everything");
@@ -166,6 +152,20 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
     }
 
     @Override
+    public void onGameEnded() {
+        GameSession gameSession = GAME_SESSION;
+        if (gameSession != null) {
+            gameSession.setGameEnded(true);
+            log.info("GameEnded received, stopping reconnects...");
+        }
+    }
+
+    @Override
+    public void onServerFailed() {
+        close(-1);
+    }
+
+    @Override
     public void close() {
         this.close(0);
     }
@@ -173,23 +173,17 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
     /**
      * Stop the ICE adapter
      */
-    public static void close(int status) {
+    public void close(int status) {
         log.info("close() - stopping the adapter. Status: {}", status);
 
-        onFAShutdown(); // will close gameSession aswell
-        // Not there yet when finding a free port fails while the configuration is read
-        if (INSTANCE.gpgNetServer != null) {
-            INSTANCE.gpgNetServer.close();
-        }
-        if (INSTANCE.rpcService != null) {
-            INSTANCE.rpcService.close();
-        }
+        onGameConnectionLost(); // will close gameSession aswell
+        gpgNetServer.close();
+        rpcService.close();
         Debug.close();
         TrayIcon.close();
 
-        INSTANCE.executor.shutdown();
-        CompletableFuture.runAsync(
-                        INSTANCE.executor::shutdownNow, CompletableFuture.delayedExecutor(250, TimeUnit.MILLISECONDS))
+        EXECUTOR.shutdown();
+        CompletableFuture.runAsync(EXECUTOR::shutdownNow, CompletableFuture.delayedExecutor(250, TimeUnit.MILLISECONDS))
                 .thenRunAsync(() -> System.exit(status), CompletableFuture.delayedExecutor(250, TimeUnit.MILLISECONDS));
     }
 
@@ -203,17 +197,10 @@ public class IceAdapter implements Callable<Integer>, AutoCloseable, FafRpcCallb
     }
 
     public static Executor getExecutor() {
-        return INSTANCE.executor;
+        return EXECUTOR;
     }
 
     public static GameSession getGameSession() {
         return GAME_SESSION;
-    }
-
-    private void determineVersion() {
-        String versionFromGradle = getClass().getPackage().getImplementationVersion();
-        if (versionFromGradle != null) {
-            VERSION = versionFromGradle;
-        }
     }
 }
