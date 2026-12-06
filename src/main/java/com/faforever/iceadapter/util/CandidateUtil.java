@@ -1,6 +1,7 @@
 package com.faforever.iceadapter.util;
 
 import com.faforever.iceadapter.ice.CandidatePacket;
+import com.faforever.iceadapter.ice.CandidatePolicy;
 import com.faforever.iceadapter.ice.CandidatesMessage;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -24,24 +25,14 @@ public class CandidateUtil {
     public static int candidateIDFactory = 0;
 
     public static CandidatesMessage packCandidates(
-            int srcId,
-            int destId,
-            Agent agent,
-            Component component,
-            boolean allowHost,
-            boolean allowReflexive,
-            boolean allowRelay,
-            boolean mayFallBack,
-            String logContext) {
+            int srcId, int destId, Agent agent, Component component, CandidatePolicy policy, String logContext) {
         final List<CandidatePacket> candidatePackets = new ArrayList<>();
         Set<CandidateType> usableTypes = usableTypes(
                 component.getLocalCandidates().stream()
                         .map(LocalCandidate::getType)
                         .toList(),
-                allowHost,
-                allowReflexive,
-                allowRelay,
-                mayFallBack,
+                policy,
+                !policy.isForceRelay(),
                 logContext);
 
         for (LocalCandidate localCandidate : component.getLocalCandidates()) {
@@ -80,20 +71,15 @@ public class CandidateUtil {
             Agent agent,
             Component component,
             IceMediaStream mediaStream,
-            boolean allowHost,
-            boolean allowReflexive,
-            boolean allowRelay,
-            boolean mayFallBack,
+            CandidatePolicy policy,
             String logContext) {
         Set<CandidateType> usableTypes = usableTypes(
                 remoteCandidatesMessage.candidates().stream()
                         .filter(packet -> isUsablePacket(packet, agent))
                         .map(CandidatePacket::type)
                         .toList(),
-                allowHost,
-                allowReflexive,
-                allowRelay,
-                mayFallBack,
+                policy,
+                !policy.isForceRelay(),
                 logContext);
 
         // Set candidates
@@ -149,16 +135,11 @@ public class CandidateUtil {
      * {@code logContext} names the peer and side in the warning logged when falling back.
      */
     public static Set<CandidateType> usableTypes(
-            Collection<CandidateType> gathered,
-            boolean allowHost,
-            boolean allowReflexive,
-            boolean allowRelay,
-            boolean mayFallBack,
-            String logContext) {
+            Collection<CandidateType> gathered, CandidatePolicy policy, boolean mayFallBack, String logContext) {
         Set<CandidateType> all = gathered.isEmpty() ? EnumSet.noneOf(CandidateType.class) : EnumSet.copyOf(gathered);
         Set<CandidateType> allowed = EnumSet.noneOf(CandidateType.class);
         for (CandidateType type : all) {
-            if (isAllowedCandidate(allowHost, allowReflexive, allowRelay, type)) {
+            if (policy.allows(type)) {
                 allowed.add(type);
             }
         }
@@ -167,17 +148,5 @@ public class CandidateUtil {
             return all;
         }
         return allowed;
-    }
-
-    private static boolean isAllowedCandidate(
-            boolean allowHost, boolean allowReflexive, boolean allowRelay, CandidateType candidateType) {
-        // Candidate types LOCAL and STUN can never occur as they are deprecated and not used
-        boolean isAllowedHostCandidate = allowHost && candidateType == CandidateType.HOST_CANDIDATE;
-        boolean isAllowedReflexiveCandidate = allowReflexive
-                && (candidateType == CandidateType.SERVER_REFLEXIVE_CANDIDATE
-                        || candidateType == CandidateType.PEER_REFLEXIVE_CANDIDATE);
-        boolean isAllowedRelayCandidate = allowRelay && candidateType == CandidateType.RELAYED_CANDIDATE;
-
-        return isAllowedHostCandidate || isAllowedReflexiveCandidate || isAllowedRelayCandidate;
     }
 }

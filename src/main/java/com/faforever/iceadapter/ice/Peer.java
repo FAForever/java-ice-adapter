@@ -35,7 +35,7 @@ public class Peer {
 
     public volatile boolean closing = false;
 
-    private final PeerIceModule ice = new PeerIceModule(this);
+    private final PeerIceModule ice;
     private final DatagramSocket faSocket; // Socket on which we are listening for FA / sending data to FA
     private final Lock lockSocketSend = new ReentrantLock();
     private final PeerTrafficStats traffic;
@@ -47,6 +47,7 @@ public class Peer {
         this.remoteLogin = remoteLogin;
         this.localOffer = localOffer;
         this.preferredPort = preferredPort;
+        this.ice = new PeerIceModule(this, gameSession.getRpcService(), gameSession.getCandidatePolicy());
         this.traffic = new PeerTrafficStats(getPeerIdentifier());
 
         log.debug(
