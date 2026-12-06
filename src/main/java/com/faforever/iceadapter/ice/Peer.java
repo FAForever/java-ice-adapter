@@ -49,7 +49,7 @@ public class Peer {
         this.preferredPort = preferredPort;
         this.ice = new PeerIceModule(
                 this,
-                gameSession.getRpcService(),
+                gameSession.getClientEvents(),
                 gameSession.getCandidatePolicy(),
                 gameSession.getIceServers(),
                 gameSession.getExecutor());

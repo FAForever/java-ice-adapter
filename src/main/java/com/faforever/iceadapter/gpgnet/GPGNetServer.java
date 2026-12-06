@@ -3,7 +3,7 @@ package com.faforever.iceadapter.gpgnet;
 import static com.faforever.iceadapter.debug.Debug.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
-import com.faforever.iceadapter.rpc.RPCService;
+import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.util.LockUtil;
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -26,7 +26,7 @@ public class GPGNetServer implements AutoCloseable {
     private final Lock lockSocket = new ReentrantLock();
 
     private AdapterConfig config;
-    private RPCService rpcService;
+    private ClientEvents clientEvents;
     private GameConnectionListener listener;
     private ServerSocket serverSocket;
     private volatile GPGNetClient currentClient;
@@ -46,9 +46,10 @@ public class GPGNetServer implements AutoCloseable {
         return lobbyInitMode;
     }
 
-    public void init(AdapterConfig config, RPCService rpcService, Executor executor, GameConnectionListener listener) {
+    public void init(
+            AdapterConfig config, ClientEvents clientEvents, Executor executor, GameConnectionListener listener) {
         this.config = config;
-        this.rpcService = rpcService;
+        this.clientEvents = clientEvents;
         this.listener = listener;
 
         try {
@@ -135,7 +136,7 @@ public class GPGNetServer implements AutoCloseable {
                     "Received GPGNet message: {} {}",
                     command,
                     args.stream().map(Object::toString).collect(Collectors.joining(" ")));
-            rpcService.onGpgNetMessageReceived(command, args);
+            clientEvents.onGpgNetMessageReceived(command, args);
         }
 
         /**
@@ -220,7 +221,7 @@ public class GPGNetServer implements AutoCloseable {
                 clientFuture = new CompletableFuture<>();
             }
 
-            rpcService.onConnectionStateChanged("Disconnected");
+            clientEvents.onConnectionStateChanged("Disconnected");
 
             listener.onGameConnectionLost();
             debug().gpgnetConnectedDisconnected(false, null);
@@ -246,7 +247,7 @@ public class GPGNetServer implements AutoCloseable {
                     GPGNetClient client = new GPGNetClient(socket);
                     currentClient = client;
                     log.info("GPGNetClient has connected");
-                    rpcService.onConnectionStateChanged("Connected");
+                    clientEvents.onConnectionStateChanged("Connected");
                     clientFuture.complete(client);
                     debug().gpgnetConnectedDisconnected(true, client.getGameState());
 

@@ -3,6 +3,7 @@ package com.faforever.iceadapter.rpc;
 import static com.faforever.iceadapter.debug.Debug.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
+import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.FafRpcCallbacks;
 import com.faforever.iceadapter.debug.Debug;
 import com.faforever.iceadapter.gpgnet.GPGNetServer;
@@ -26,7 +27,7 @@ import lombok.extern.slf4j.Slf4j;
  * client that does.
  */
 @Slf4j
-public class RPCService implements AutoCloseable {
+public class RPCService implements ClientEvents, AutoCloseable {
 
     private static final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
@@ -84,14 +85,17 @@ public class RPCService implements AutoCloseable {
         }
     }
 
+    @Override
     public void onConnectionStateChanged(String newState) {
         notifyClient("onConnectionStateChanged", Arrays.asList(newState));
     }
 
+    @Override
     public void onGpgNetMessageReceived(String header, List<Object> chunks) {
         notifyClient("onGpgNetMessageReceived", Arrays.asList(header, chunks));
     }
 
+    @Override
     public void onIceMsg(CandidatesMessage candidatesMessage) {
         try {
             notifyClient(
@@ -105,10 +109,12 @@ public class RPCService implements AutoCloseable {
         }
     }
 
+    @Override
     public void onIceConnectionStateChanged(long localPlayerId, long remotePlayerId, String state) {
         notifyClient("onIceConnectionStateChanged", Arrays.asList(localPlayerId, remotePlayerId, state));
     }
 
+    @Override
     public void onConnected(long localPlayerId, long remotePlayerId, boolean connected) {
         notifyClient("onConnected", Arrays.asList(localPlayerId, remotePlayerId, connected));
     }

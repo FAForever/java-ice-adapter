@@ -3,8 +3,8 @@ package com.faforever.iceadapter.ice;
 import static com.faforever.iceadapter.debug.Debug.debug;
 import static com.faforever.iceadapter.ice.IceState.*;
 
+import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.IceAdapter;
-import com.faforever.iceadapter.rpc.RPCService;
 import com.faforever.iceadapter.util.AdapterExecutor;
 import com.faforever.iceadapter.util.AgentUtil;
 import com.faforever.iceadapter.util.CandidateUtil;
@@ -49,7 +49,7 @@ public class PeerIceModule {
     private static final int MAX_ANSWER_WAIT_LEVEL = 2;
 
     private final Peer peer;
-    private final RPCService rpcService;
+    private final ClientEvents clientEvents;
     private final CandidatePolicy candidatePolicy;
     private final IceServerRegistry iceServers;
     private final AdapterExecutor executor;
@@ -90,12 +90,12 @@ public class PeerIceModule {
 
     public PeerIceModule(
             Peer peer,
-            RPCService rpcService,
+            ClientEvents clientEvents,
             CandidatePolicy candidatePolicy,
             IceServerRegistry iceServers,
             AdapterExecutor executor) {
         this.peer = peer;
-        this.rpcService = rpcService;
+        this.clientEvents = clientEvents;
         this.candidatePolicy = candidatePolicy;
         this.iceServers = iceServers;
         this.executor = executor;
@@ -108,7 +108,7 @@ public class PeerIceModule {
      */
     private void setState(IceState newState) {
         this.iceState = newState;
-        rpcService.onIceConnectionStateChanged(peer.getConfig().id(), peer.getRemoteId(), iceState.getMessage());
+        clientEvents.onIceConnectionStateChanged(peer.getConfig().id(), peer.getRemoteId(), iceState.getMessage());
         debug().peerStateChanged(this.peer);
     }
 
@@ -249,7 +249,7 @@ public class PeerIceModule {
         setState(AWAITING_CANDIDATES);
         offerSentAtNanos = System.nanoTime();
         lastAnswerMillis = -1;
-        rpcService.onIceMsg(localCandidatesMessage);
+        clientEvents.onIceMsg(localCandidatesMessage);
 
         // Abort and offer again when no answer arrives in time: the offer or the answer was lost, or the signalling is
         // slower than the wait, which the next attempt then waits longer for
@@ -419,7 +419,7 @@ public class PeerIceModule {
         // We are connected
         connected = true;
         peer.getTraffic().iceConnected();
-        rpcService.onConnected(peer.getConfig().id(), peer.getRemoteId(), true);
+        clientEvents.onConnected(peer.getConfig().id(), peer.getRemoteId(), true);
         setState(CONNECTED);
 
         if (component.getSelectedPair() != null && component.getSelectedPair().getLocalCandidate() != null) {
@@ -662,7 +662,7 @@ public class PeerIceModule {
 
         if (connected) {
             connected = false;
-            rpcService.onConnected(peer.getConfig().id(), peer.getRemoteId(), false);
+            clientEvents.onConnected(peer.getConfig().id(), peer.getRemoteId(), false);
         }
         dataSocket = null;
         dataTarget = null;
