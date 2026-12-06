@@ -36,8 +36,7 @@ public class PeerTurnRefreshModule {
         }
     }
 
-    @Getter
-    private final PeerIceModule ice;
+    private final String remoteLogin;
 
     @Getter
     private final RelayedCandidate candidate;
@@ -47,8 +46,9 @@ public class PeerTurnRefreshModule {
     private Thread refreshThread;
     private volatile boolean running = true;
 
-    public PeerTurnRefreshModule(PeerIceModule ice, RelayedCandidate candidate) {
-        this.ice = ice;
+    /** Keeps the allocation behind {@code candidate} alive; {@code remoteLogin} names the peer in the log. */
+    PeerTurnRefreshModule(String remoteLogin, RelayedCandidate candidate) {
+        this.remoteLogin = remoteLogin;
         this.candidate = candidate;
 
         try {
@@ -60,7 +60,7 @@ public class PeerTurnRefreshModule {
         if (harvest != null) {
             refreshThread = Thread.startVirtualThread(this::refreshThread);
 
-            log.info("Started turn refresh module for peer {}", ice.getPeer().getRemoteLogin());
+            log.info("Started turn refresh module for peer {}", remoteLogin);
         }
     }
 

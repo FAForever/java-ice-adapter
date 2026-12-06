@@ -52,7 +52,7 @@ public class PeerIceModule {
     private PeerTurnRefreshModule turnRefreshModule;
 
     // Checks the connection by sending echo requests and initiates a reconnect if needed
-    private final PeerConnectivityCheckerModule connectivityChecker = new PeerConnectivityCheckerModule(this);
+    private final PeerConnectivityCheckerModule connectivityChecker;
 
     // How long our offers wait for their answers
     private final AnswerWait answerWait = new AnswerWait();
@@ -73,6 +73,27 @@ public class PeerIceModule {
         this.iceServers = iceServers;
         this.executor = executor;
         this.stateExecutor = new SerialExecutor(executor, "ICE " + peer.getPeerIdentifier());
+        this.connectivityChecker = new PeerConnectivityCheckerModule(
+                peer.getRemoteId(),
+                peer.getRemoteLogin(),
+                peer.getConfig().echoIntervalMs(),
+                peer.getConfig().echoTimeoutMs(),
+                new PeerConnectivityCheckerModule.Callbacks() {
+                    @Override
+                    public void sendEcho(byte[] echo) {
+                        sendViaIce(echo, 0, echo.length);
+                    }
+
+                    @Override
+                    public void onEchoTimeout() {
+                        onConnectionLost();
+                    }
+
+                    @Override
+                    public void onStatisticsChanged() {
+                        debug().peerConnectivityUpdate(peer);
+                    }
+                });
     }
 
     /**
@@ -361,7 +382,8 @@ public class PeerIceModule {
         }
 
         if (selectedPair.getLocalCandidate().getType() == CandidateType.RELAYED_CANDIDATE) {
-            turnRefreshModule = new PeerTurnRefreshModule(this, (RelayedCandidate) selectedPair.getLocalCandidate());
+            turnRefreshModule = new PeerTurnRefreshModule(
+                    peer.getRemoteLogin(), (RelayedCandidate) selectedPair.getLocalCandidate());
         }
 
         if (peer.isLocalOffer()) {
