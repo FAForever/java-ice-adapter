@@ -1,9 +1,6 @@
 package com.faforever.iceadapter.ice;
 
-import static com.faforever.iceadapter.debug.Debug.debug;
-
 import com.faforever.iceadapter.util.LockUtil;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.Getter;
@@ -16,7 +13,23 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class PeerConnectivityCheckerModule {
 
-    private final PeerIceModule ice;
+    /** What the checker calls on the peer it checks. */
+    interface Callbacks {
+        /** Sends {@code echo} to the peer. */
+        void sendEcho(byte[] echo);
+
+        /** No echo came back within the timeout; what that means for the connection is for the caller to decide. */
+        void onEchoTimeout();
+
+        /** The round trip time or the time of the last answer changed. */
+        void onStatisticsChanged();
+    }
+
+    private final int remoteId;
+    private final String remoteLogin;
+    private final int echoIntervalMs;
+    private final int echoTimeoutMs;
+    private final Callbacks callbacks;
     private final Lock lockIce = new ReentrantLock();
     private volatile boolean running = false;
     private volatile Thread checkerThread;
@@ -33,8 +46,13 @@ public class PeerConnectivityCheckerModule {
     @Getter
     private long invalidEchosReceived = 0;
 
-    public PeerConnectivityCheckerModule(PeerIceModule ice) {
-        this.ice = ice;
+    PeerConnectivityCheckerModule(
+            int remoteId, String remoteLogin, int echoIntervalMs, int echoTimeoutMs, Callbacks callbacks) {
+        this.remoteId = remoteId;
+        this.remoteLogin = remoteLogin;
+        this.echoIntervalMs = echoIntervalMs;
+        this.echoTimeoutMs = echoTimeoutMs;
+        this.callbacks = callbacks;
     }
 
     void start() {
@@ -44,7 +62,7 @@ public class PeerConnectivityCheckerModule {
             }
 
             running = true;
-            log.debug("Starting connectivity checker for peer {}", ice.getPeer().getRemoteId());
+            log.debug("Starting connectivity checker for peer {}", remoteId);
 
             averageRTT = 0.0f;
             lastPacketReceived = System.currentTimeMillis();
@@ -57,7 +75,7 @@ public class PeerConnectivityCheckerModule {
     }
 
     private String getThreadName() {
-        return "connectivityChecker-" + ice.getPeer().getRemoteId();
+        return "connectivityChecker-" + remoteId;
     }
 
     void stop() {
@@ -99,24 +117,19 @@ public class PeerConnectivityCheckerModule {
 
         lastPacketReceived = System.currentTimeMillis();
 
-        debug().peerConnectivityUpdate(ice.getPeer());
-        //      System.out.printf("Received echo from %d after %d ms, averageRTT: %d ms", ice.getPeer().getRemoteId(),
-        // rtt, (int) averageRTT);
+        callbacks.onStatisticsChanged();
     }
 
     private void checkerThread() {
         while (!Thread.currentThread().isInterrupted() && running) {
             log.trace("Running connectivity checker");
 
-            Peer peer = ice.getPeer();
-            byte[] data = WireProtocol.encodeEcho(System.currentTimeMillis());
+            callbacks.sendEcho(WireProtocol.encodeEcho(System.currentTimeMillis()));
 
-            ice.sendViaIce(data, 0, data.length);
-
-            debug().peerConnectivityUpdate(peer);
+            callbacks.onStatisticsChanged();
 
             try {
-                Thread.sleep(ice.getPeer().getConfig().echoIntervalMs());
+                Thread.sleep(echoIntervalMs);
             } catch (InterruptedException e) {
                 log.warn(
                         "{} (sleeping checkerThread) was interrupted",
@@ -124,13 +137,12 @@ public class PeerConnectivityCheckerModule {
                 return;
             }
 
-            int timeoutMs = ice.getPeer().getConfig().echoTimeoutMs();
-            if (System.currentTimeMillis() - lastPacketReceived > timeoutMs) {
+            if (System.currentTimeMillis() - lastPacketReceived > echoTimeoutMs) {
                 log.warn(
                         "Didn't receive any answer to echo requests for the past {}ms from {}, aborting connection",
-                        timeoutMs,
-                        peer.getRemoteLogin());
-                CompletableFuture.runAsync(ice::onConnectionLost, ice.getExecutor());
+                        echoTimeoutMs,
+                        remoteLogin);
+                callbacks.onEchoTimeout();
                 return;
             }
         }
