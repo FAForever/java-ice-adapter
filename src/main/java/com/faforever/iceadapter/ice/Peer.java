@@ -47,7 +47,8 @@ public class Peer {
         this.remoteLogin = remoteLogin;
         this.localOffer = localOffer;
         this.preferredPort = preferredPort;
-        this.ice = new PeerIceModule(this, gameSession.getRpcService(), gameSession.getCandidatePolicy());
+        this.ice = new PeerIceModule(
+                this, gameSession.getRpcService(), gameSession.getCandidatePolicy(), gameSession.getIceServers());
         this.traffic = new PeerTrafficStats(getPeerIdentifier());
 
         log.debug(

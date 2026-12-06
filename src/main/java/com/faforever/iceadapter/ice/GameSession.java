@@ -4,19 +4,12 @@ import static com.faforever.iceadapter.debug.Debug.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.rpc.RPCService;
-import com.faforever.iceadapter.telemetry.CoturnServer;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
-import org.ice4j.Transport;
-import org.ice4j.TransportAddress;
 
 /**
  * Represents a game session and the current ICE status/communication with all peers
@@ -24,11 +17,6 @@ import org.ice4j.TransportAddress;
  */
 @Slf4j
 public class GameSession {
-
-    private static final List<TransportAddress> PUBLIC_STUN_SERVERS = List.of(
-            new TransportAddress("stun.cloudflare.com", 3478, Transport.UDP),
-            new TransportAddress("stun.l.google.com", 19302, Transport.UDP),
-            new TransportAddress("stun.sipgate.net", 3478, Transport.UDP));
 
     @Getter
     private final AdapterConfig config;
@@ -40,15 +28,19 @@ public class GameSession {
     private final CandidatePolicy candidatePolicy;
 
     @Getter
+    private final IceServerRegistry iceServers;
+
+    @Getter
     private final Map<Integer, Peer> peers = new ConcurrentHashMap<>();
 
     @Getter
     @Setter
     private volatile boolean gameEnded = false;
 
-    public GameSession(AdapterConfig config, RPCService rpcService) {
+    public GameSession(AdapterConfig config, RPCService rpcService, IceServerRegistry iceServers) {
         this.config = config;
         this.rpcService = rpcService;
+        this.iceServers = iceServers;
         this.candidatePolicy = CandidatePolicy.forForceRelay(config.forceRelay());
     }
 
@@ -104,38 +96,5 @@ public class GameSession {
         log.info("Closing gameSession");
         peers.values().forEach(Peer::close);
         peers.clear();
-    }
-
-    @Getter
-    private static final List<IceServer> iceServers = new ArrayList<>();
-
-    /**
-     * Set ice servers (to be used for harvesting candidates)
-     * Called by the client via jsonRPC
-     */
-    public static void setIceServers(List<Map<String, Object>> iceServersData, int pingCount) {
-        // One probe per call, so each host is pinged once even if several servers name it.
-        LatencyProbe latencyProbe = pingCount > 0 ? new PingLatencyProbe(pingCount) : LatencyProbe.NONE;
-        List<IceServer> fromClient = iceServersData.stream()
-                .map(data -> IceServer.fromClient(data, latencyProbe))
-                .toList();
-
-        // Parse first, then refill: gathering on other threads reads this list, which is not thread-safe, so keep the
-        // time it is half filled short.
-        iceServers.clear();
-        PUBLIC_STUN_SERVERS.stream().map(IceServer::stunOnly).forEach(iceServers::add);
-        iceServers.addAll(fromClient);
-
-        debug().updateCoturnList(fromClient.stream()
-                .flatMap(server -> Stream.concat(server.stunAddresses().stream(), server.turnAddresses().stream()))
-                .map(address -> new CoturnServer("n/a", address.getHostString(), address.getPort(), null))
-                .collect(Collectors.toSet()));
-
-        log.info(
-                "Ice Servers set, total addresses: {}",
-                iceServers.stream()
-                        .mapToInt(iceServer -> iceServer.stunAddresses().size()
-                                + iceServer.turnAddresses().size())
-                        .sum());
     }
 }
