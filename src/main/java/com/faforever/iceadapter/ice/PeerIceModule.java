@@ -6,15 +6,13 @@ import static com.faforever.iceadapter.ice.IceState.*;
 import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.util.AdapterExecutor;
-import com.faforever.iceadapter.util.LockUtil;
+import com.faforever.iceadapter.util.SerialExecutor;
 import com.faforever.iceadapter.util.TrayIcon;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.*;
-import java.util.concurrent.locks.Lock;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +24,7 @@ import org.ice4j.socket.IceSocketWrapper;
 @Slf4j
 public class PeerIceModule {
     private static final Duration CONNECTIVITY_TIMEOUT = Duration.ofSeconds(15);
+    private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(5);
 
     private final Peer peer;
     private final ClientEvents clientEvents;
@@ -42,9 +41,12 @@ public class PeerIceModule {
     // Where game data and echoes go once connected: the selected pair's own socket and remote address. Not the
     // component socket's active socket, which ice4j takes from the first pair nominated: when the controlling side
     // nominates two pairs and the other selects the second, the first may be one the remote never validated, and
-    // the remote then discards everything sent on it.
-    private volatile IceSocketWrapper dataSocket;
-    private volatile TransportAddress dataTarget;
+    // the remote then discards everything sent on it. Read as one value, so a send cannot mix up two attempts.
+    private volatile DataPath dataPath;
+
+    /** The attempt that owns {@code socket}; {@code socket} and {@code target} are null for the component socket. */
+    private record DataPath(IceAttempt attempt, IceSocketWrapper socket, TransportAddress target) {}
+
     private volatile Thread listenerThread;
 
     private PeerTurnRefreshModule turnRefreshModule;
@@ -55,9 +57,9 @@ public class PeerIceModule {
     // How long our offers wait for their answers
     private final AnswerWait answerWait = new AnswerWait();
 
-    private final Lock lockInit = new ReentrantLock();
-    private final Lock lockLostConnection = new ReentrantLock();
-    private final Lock lockMessageReceived = new ReentrantLock();
+    // Every change of this peer's ICE state runs here, one after another. What blocks (gathering, the connectivity
+    // checks) runs on the executor and reports back here; a report for an attempt that is no longer current is dropped.
+    private final SerialExecutor stateExecutor;
 
     public PeerIceModule(
             Peer peer,
@@ -70,6 +72,7 @@ public class PeerIceModule {
         this.candidatePolicy = candidatePolicy;
         this.iceServers = iceServers;
         this.executor = executor;
+        this.stateExecutor = new SerialExecutor(executor, "ICE " + peer.getPeerIdentifier());
     }
 
     /**
@@ -96,29 +99,35 @@ public class PeerIceModule {
     }
 
     /**
-     * Will start the ICE Process
+     * Starts a new attempt as the offerer. Safe to call from any thread.
      */
     void initiateIce() {
-        LockUtil.executeWithLock(lockInit, () -> {
-            if (peer.isClosing()) {
-                log.warn("{} Peer not connected anymore, aborting reinitiation of ICE", getLogPrefix());
-                return;
-            }
+        stateExecutor.execute(() -> startNewAttempt(null));
+    }
 
-            if (iceState != NEW && iceState != DISCONNECTED) {
-                log.warn(
-                        "{} ICE already in progress, aborting re initiation. current state: {}",
-                        getLogPrefix(),
-                        iceState.getMessage());
-                return;
-            }
+    /**
+     * Starts a new attempt: gathers our candidates and sends them, as an offer, or as the answer to {@code offer}.
+     * Runs on the state executor.
+     */
+    private void startNewAttempt(CandidatesMessage offer) {
+        if (peer.isClosing()) {
+            log.warn("{} Peer not connected anymore, aborting reinitiation of ICE", getLogPrefix());
+            return;
+        }
 
-            setState(GATHERING);
-            log.info("{} Initiating ICE for peer", getLogPrefix());
+        if (iceState != NEW && iceState != DISCONNECTED) {
+            log.warn(
+                    "{} ICE already in progress, aborting re initiation. current state: {}",
+                    getLogPrefix(),
+                    iceState.getMessage());
+            return;
+        }
 
-            startAttempt();
-            gatherCandidates();
-        });
+        setState(GATHERING);
+        log.info("{} Initiating ICE for peer", getLogPrefix());
+
+        startAttempt();
+        gatherCandidates(attempt, offer);
     }
 
     /**
@@ -133,12 +142,10 @@ public class PeerIceModule {
     }
 
     /**
-     * Gathers all local candidates, packs them into a message and sends them to the other peer via RPC
+     * Gathers all local candidates on the executor, then sends them from the state executor
      */
-    private void gatherCandidates() {
+    private void gatherCandidates(IceAttempt current, CandidatesMessage offer) {
         log.info("{} Gathering ice candidates", getLogPrefix());
-
-        IceAttempt current = attempt;
 
         // One snapshot for STUN and TURN, even if the client sets new servers meanwhile
         List<IceServer> allIceServers = iceServers.get();
@@ -146,17 +153,27 @@ public class PeerIceModule {
         // For STUN all servers are relevant (latency is not an issue), TURN is latency sensitive
         current.addHarvesters(allIceServers, getViableIceServers(allIceServers));
 
-        try {
-            current.gather(executor);
-        } catch (CompletionException e) {
-            // Completed exceptionally
-            log.error("{} Error while creating stream component/gathering candidates", getLogPrefix(), e);
-            CompletableFuture.runAsync(this::onConnectionLost, executor);
-            return;
-        } catch (CancellationException e) {
-            // was cancelled due to timeout
-            log.error("{} Gathering candidates timed out", getLogPrefix(), e);
-            CompletableFuture.runAsync(this::onConnectionLost, executor);
+        CompletableFuture.runAsync(() -> current.gather(executor), executor)
+                .whenCompleteAsync((ignored, error) -> onGathered(current, error, offer), stateExecutor)
+                .exceptionally(failure -> logFailure("Error while handling the gathered candidates", failure));
+    }
+
+    /** Gathering for {@code current} is done: sends our candidates, and with an offer to answer, starts checking. */
+    private void onGathered(IceAttempt current, Throwable error, CandidatesMessage offer) {
+        if (current != attempt) {
+            return; // replaced or closed meanwhile
+        }
+
+        if (error != null) {
+            Throwable cause =
+                    error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+            if (cause instanceof CancellationException) {
+                // was cancelled due to timeout
+                log.error("{} Gathering candidates timed out", getLogPrefix(), cause);
+            } else {
+                log.error("{} Error while creating stream component/gathering candidates", getLogPrefix(), cause);
+            }
+            handleConnectionLost();
             return;
         }
 
@@ -172,31 +189,42 @@ public class PeerIceModule {
                         .map(it -> it.type().toString() + "(" + it.protocol() + ")")
                         .collect(Collectors.joining(", ")));
         setState(AWAITING_CANDIDATES);
-        AnswerWait.Offer offer = answerWait.offerSent();
+        AnswerWait.Offer sent = answerWait.offerSent();
         clientEvents.onIceMsg(localCandidatesMessage);
 
         // Abort and offer again when no answer arrives in time: the offer or the answer was lost, or the signalling is
         // slower than the wait, which the next attempt then waits longer for
-        CompletableFuture.runAsync(
-                () -> {
-                    if (peer.isClosing()) {
-                        log.warn(
-                                "{} Peer {} not connected anymore, aborting reinitiation of ICE",
-                                getLogPrefix(),
-                                peer.getRemoteId());
-                        return;
-                    }
-                    if (iceState == AWAITING_CANDIDATES && answerWait.isLatest(offer)) {
-                        long nextTimeoutMillis = answerWait.expired();
-                        log.warn(
-                                "{} No answer to our offer within {} ms, offering again; the next wait is {} ms",
-                                getLogPrefix(),
-                                offer.timeoutMillis(),
-                                nextTimeoutMillis);
-                        onConnectionLost();
-                    }
-                },
-                executor.after(offer.timeoutMillis(), TimeUnit.MILLISECONDS));
+        onStateExecutorAfter(sent.timeoutMillis(), () -> onAnswerTimeout(sent));
+
+        if (offer != null) {
+            setState(CHECKING);
+            current.addRemoteCandidates(offer, candidatePolicy);
+            startConnecting(current);
+        }
+    }
+
+    private void onAnswerTimeout(AnswerWait.Offer offer) {
+        if (peer.isClosing()) {
+            log.warn(
+                    "{} Peer {} not connected anymore, aborting reinitiation of ICE",
+                    getLogPrefix(),
+                    peer.getRemoteId());
+            return;
+        }
+        if (iceState == AWAITING_CANDIDATES && answerWait.isLatest(offer)) {
+            long nextTimeoutMillis = answerWait.expired();
+            log.warn(
+                    "{} No answer to our offer within {} ms, offering again; the next wait is {} ms",
+                    getLogPrefix(),
+                    offer.timeoutMillis(),
+                    nextTimeoutMillis);
+            handleConnectionLost();
+        }
+    }
+
+    /** Runs {@code task} on the state executor after {@code delayMillis}. */
+    private void onStateExecutorAfter(long delayMillis, Runnable task) {
+        executor.after(delayMillis, TimeUnit.MILLISECONDS).execute(() -> stateExecutor.execute(task));
     }
 
     private List<IceServer> getViableIceServers(List<IceServer> allIceServers) {
@@ -222,74 +250,90 @@ public class PeerIceModule {
     }
 
     /**
-     * Starts harvesting local candidates if in answer mode, then initiates the actual ICE process
+     * Handles the remote's offer or answer. Safe to call from any thread.
      *
      * @param remoteCandidatesMessage
      */
     public void onIceMessageReceived(CandidatesMessage remoteCandidatesMessage) {
-        LockUtil.executeWithLock(lockMessageReceived, () -> {
-            if (peer.isClosing()) {
-                log.warn("{} Peer not connected anymore, discarding ice message", getLogPrefix());
+        if (peer.isClosing()) {
+            log.warn("{} Peer not connected anymore, discarding ice message", getLogPrefix());
+            return;
+        }
+
+        stateExecutor.execute(() -> handleCandidates(remoteCandidatesMessage));
+    }
+
+    private void handleCandidates(CandidatesMessage remoteCandidatesMessage) {
+        log.debug(
+                "{} Got IceMsg for peer, offered candidates: {}",
+                getLogPrefix(),
+                remoteCandidatesMessage.candidates().stream()
+                        .map(it -> it.type().toString() + "(" + it.protocol() + ")")
+                        .collect(Collectors.joining(", ")));
+
+        if (peer.isLocalOffer()) {
+            if (iceState != AWAITING_CANDIDATES) {
+                log.warn(
+                        "{} Received candidates unexpectedly, current state: {}",
+                        getLogPrefix(),
+                        iceState.getMessage());
                 return;
             }
+            answerWait.answerReceived();
 
-            // Start ICE async as it's blocking and this is the RPC thread
-            CompletableFuture.runAsync(
-                    () -> {
-                        log.debug(
-                                "{} Got IceMsg for peer, offered candidates: {}",
-                                getLogPrefix(),
-                                remoteCandidatesMessage.candidates().stream()
-                                        .map(it -> it.type().toString() + "(" + it.protocol() + ")")
-                                        .collect(Collectors.joining(", ")));
+            setState(CHECKING);
+            attempt.addRemoteCandidates(remoteCandidatesMessage, candidatePolicy);
+            startConnecting(attempt);
+        } else {
+            // Check if we are already processing an ICE offer and if so stop it
+            if (iceState != NEW && iceState != DISCONNECTED) {
+                log.info("{} Received new candidates/offer, stopping...", getLogPrefix());
+                handleConnectionLost();
+            }
 
-                        if (peer.isLocalOffer()) {
-                            if (iceState != AWAITING_CANDIDATES) {
-                                log.warn(
-                                        "{} Received candidates unexpectedly, current state: {}",
-                                        getLogPrefix(),
-                                        iceState.getMessage());
-                                return;
-                            }
-                            answerWait.answerReceived();
-
-                        } else {
-                            // Check if we are already processing an ICE offer and if so stop it
-                            if (iceState != NEW && iceState != DISCONNECTED) {
-                                log.info("{} Received new candidates/offer, stopping...", getLogPrefix());
-                                onConnectionLost();
-                            }
-
-                            // Answer mode, initialize agent and gather candidates
-                            initiateIce();
-                        }
-
-                        setState(CHECKING);
-
-                        attempt.addRemoteCandidates(remoteCandidatesMessage, candidatePolicy);
-
-                        startIce();
-                    },
-                    executor);
-        });
+            // Answer mode, initialize agent and gather candidates; checking starts once they are sent
+            startNewAttempt(remoteCandidatesMessage);
+        }
     }
 
     /**
-     * Runs the actual connectivity establishment, candidates have been exchanged and need to be checked
+     * Runs the connectivity checks on the executor, candidates have been exchanged
      */
-    private void startIce() {
+    private void startConnecting(IceAttempt current) {
         log.debug("{} Starting ICE for peer {}", getLogPrefix(), peer.getRemoteId());
-        IceAttempt current = attempt;
+        CompletableFuture.supplyAsync(() -> current.connect(CONNECTIVITY_TIMEOUT), executor)
+                .whenCompleteAsync(
+                        (outcome, error) -> {
+                            if (error != null) {
+                                log.error("{} Error while waiting for ICE", getLogPrefix(), error);
+                                return;
+                            }
+                            onConnectOutcome(current, outcome);
+                        },
+                        stateExecutor)
+                .exceptionally(failure -> logFailure("Error while handling the result of the ICE checks", failure));
+    }
 
-        switch (current.connect(CONNECTIVITY_TIMEOUT)) {
+    /** Logs a failure that would otherwise stay inside a stage nobody reads. */
+    private <T> T logFailure(String message, Throwable failure) {
+        log.error("{} {}", getLogPrefix(), message, failure);
+        return null;
+    }
+
+    private void onConnectOutcome(IceAttempt current, IceAttempt.Outcome outcome) {
+        if (current != attempt) {
+            return; // replaced or closed meanwhile
+        }
+
+        switch (outcome) {
             case CONNECTED -> {}
             case INTERRUPTED, FAILED -> {
-                onConnectionLost();
+                handleConnectionLost();
                 return;
             }
             case TIMED_OUT -> {
                 log.error("{} ABORTING ICE DUE TO TIMEOUT", getLogPrefix());
-                onConnectionLost();
+                handleConnectionLost();
                 return;
             }
             case CLOSED -> {
@@ -332,47 +376,57 @@ public class PeerIceModule {
         }
 
         listenerThread =
-                Thread.ofVirtual().name("ice-listener-" + peer.getRemoteId()).start(this::listener);
+                Thread.ofVirtual().name("ice-listener-" + peer.getRemoteId()).start(() -> listener(current));
     }
 
     /**
-     * Connection has been lost, ice failed or we received a new offer
+     * Connection has been lost, ice failed or we received a new offer. Safe to call from any thread.
      * Will close agent, stop listener and connectivity checker thread and change state to disconnected
      * Will then reinitiate ICE
      */
     public void onConnectionLost() {
-        LockUtil.executeWithLock(lockLostConnection, () -> {
-            if (iceState == DISCONNECTED) {
-                log.warn("{} Lost connection, albeit already in ice state disconnected", getLogPrefix());
-                return; // TODO: will this kill the life cycle?
+        stateExecutor.execute(this::handleConnectionLost);
+    }
+
+    /** Like {@link #onConnectionLost()}, unless {@code lost} is no longer the current attempt by then. */
+    private void onConnectionLost(IceAttempt lost) {
+        stateExecutor.execute(() -> {
+            if (attempt == lost) {
+                handleConnectionLost();
             }
-
-            IceState previousState = getIceState();
-
-            if (connected) {
-                log.warn("{} ICE connection has been lost for peer", getLogPrefix());
-            }
-
-            tearDown();
-
-            if (peer.isClosing()) {
-                log.warn("{} Peer not connected anymore, aborting onConnectionLost of ICE", getLogPrefix());
-                return;
-            }
-
-            if (peer.getGameSession().isGameEnded()) {
-                log.warn("{} GAME ENDED, ABORTING onConnectionLost of ICE for peer ", getLogPrefix());
-                return;
-            }
-
-            if (previousState == CONNECTED) {
-                TrayIcon.showMessage("Reconnecting to %s (connection lost)".formatted(this.peer.getRemoteLogin()));
-            }
-
-            ReconnectPolicy.delayAfterLoss(previousState, peer.isLocalOffer())
-                    .ifPresent(delay -> CompletableFuture.runAsync(
-                            this::initiateIce, executor.after(delay.toMillis(), TimeUnit.MILLISECONDS)));
         });
+    }
+
+    private void handleConnectionLost() {
+        if (iceState == DISCONNECTED) {
+            log.warn("{} Lost connection, albeit already in ice state disconnected", getLogPrefix());
+            return; // TODO: will this kill the life cycle?
+        }
+
+        IceState previousState = getIceState();
+
+        if (connected) {
+            log.warn("{} ICE connection has been lost for peer", getLogPrefix());
+        }
+
+        tearDown();
+
+        if (peer.isClosing()) {
+            log.warn("{} Peer not connected anymore, aborting onConnectionLost of ICE", getLogPrefix());
+            return;
+        }
+
+        if (peer.getGameSession().isGameEnded()) {
+            log.warn("{} GAME ENDED, ABORTING onConnectionLost of ICE for peer ", getLogPrefix());
+            return;
+        }
+
+        if (previousState == CONNECTED) {
+            TrayIcon.showMessage("Reconnecting to %s (connection lost)".formatted(this.peer.getRemoteLogin()));
+        }
+
+        ReconnectPolicy.delayAfterLoss(previousState, peer.isLocalOffer())
+                .ifPresent(delay -> onStateExecutorAfter(delay.toMillis(), () -> startNewAttempt(null)));
     }
 
     /**
@@ -415,6 +469,7 @@ public class PeerIceModule {
                     "{} No socket for local candidate {}, sending through the component socket",
                     getLogPrefix(),
                     base.getType());
+            dataPath = new DataPath(current, null, null);
             return;
         }
 
@@ -428,8 +483,7 @@ public class PeerIceModule {
                     socket.getLocalSocketAddress());
         }
         log.info("{} Sending game data from {} to {}", getLogPrefix(), socket.getLocalSocketAddress(), target);
-        dataSocket = socket;
-        dataTarget = target;
+        dataPath = new DataPath(current, socket, target);
     }
 
     /**
@@ -440,19 +494,17 @@ public class PeerIceModule {
      * @param length
      */
     void sendViaIce(byte[] data, int offset, int length) {
-        Component component = getComponent();
-        if (connected && component != null) {
+        DataPath path = dataPath;
+        if (connected && path != null) {
             try {
-                IceSocketWrapper socket = dataSocket;
-                TransportAddress target = dataTarget;
-                if (socket != null && target != null) {
-                    socket.send(new DatagramPacket(data, offset, length, target));
+                if (path.socket() != null) {
+                    path.socket().send(new DatagramPacket(data, offset, length, path.target()));
                 } else {
-                    component.getComponentSocket().send(new DatagramPacket(data, offset, length));
+                    path.attempt().component().getComponentSocket().send(new DatagramPacket(data, offset, length));
                 }
             } catch (IOException e) {
                 log.warn("{} Failed to send data via ICE", getLogPrefix(), e);
-                onConnectionLost();
+                onConnectionLost(path.attempt());
             } catch (NullPointerException e) {
                 log.error("Component is null", e);
             }
@@ -462,9 +514,8 @@ public class PeerIceModule {
     /**
      * Listens for data incoming via ice socket
      */
-    public void listener() {
+    private void listener(IceAttempt localAttempt) {
         log.debug("{} Now forwarding data from ICE to FA for peer", getLogPrefix());
-        IceAttempt localAttempt = attempt;
         Component localComponent = localAttempt.component();
 
         byte[] data = new byte
@@ -509,9 +560,7 @@ public class PeerIceModule {
 
             } catch (IOException e) { // TODO: nullpointer from localComponent.xxxx????
                 log.warn("{} Error while reading from ICE adapter", getLogPrefix(), e);
-                if (attempt == localAttempt) {
-                    onConnectionLost();
-                }
+                onConnectionLost(localAttempt);
                 return;
             }
         }
@@ -523,13 +572,29 @@ public class PeerIceModule {
      * Peer is being closed, tears down the ICE connection without reinitiating it
      */
     void close() {
-        LockUtil.executeWithLock(lockLostConnection, this::tearDown);
+        if (stateExecutor.isCurrentThread()) {
+            tearDown();
+            return;
+        }
+        try {
+            CompletableFuture.runAsync(this::tearDown, stateExecutor)
+                    .get(CLOSE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            // The adapter is shutting down and runs no more tasks
+            tearDown();
+        } catch (TimeoutException e) {
+            log.warn("{} Closing ICE took longer than {}, carrying on", getLogPrefix(), CLOSE_TIMEOUT);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            log.error("{} Error while closing ICE", getLogPrefix(), e.getCause());
+        }
     }
 
     /**
      * Stops listener, turn refresh and connectivity checker thread, informs the client about the disconnect,
      * changes state to disconnected and frees the agent. Safe to call multiple times.
-     * Must be called while holding lockLostConnection.
+     * Runs on the state executor.
      */
     private void tearDown() {
         if (listenerThread != null) {
@@ -548,8 +613,7 @@ public class PeerIceModule {
             connected = false;
             clientEvents.onConnected(peer.getConfig().id(), peer.getRemoteId(), false);
         }
-        dataSocket = null;
-        dataTarget = null;
+        dataPath = null;
 
         if (iceState != DISCONNECTED) {
             setState(DISCONNECTED);
