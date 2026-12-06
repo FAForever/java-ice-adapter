@@ -3,7 +3,7 @@ package com.faforever.iceadapter.ice;
 import static com.faforever.iceadapter.debug.Debug.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
-import com.faforever.iceadapter.rpc.RPCService;
+import com.faforever.iceadapter.ClientEvents;
 import com.faforever.iceadapter.util.AdapterExecutor;
 import java.util.Map;
 import java.util.Objects;
@@ -23,7 +23,7 @@ public class GameSession {
     private final AdapterConfig config;
 
     @Getter
-    private final RPCService rpcService;
+    private final ClientEvents clientEvents;
 
     @Getter
     private final CandidatePolicy candidatePolicy;
@@ -42,9 +42,9 @@ public class GameSession {
     private volatile boolean gameEnded = false;
 
     public GameSession(
-            AdapterConfig config, RPCService rpcService, IceServerRegistry iceServers, AdapterExecutor executor) {
+            AdapterConfig config, ClientEvents clientEvents, IceServerRegistry iceServers, AdapterExecutor executor) {
         this.config = config;
-        this.rpcService = rpcService;
+        this.clientEvents = clientEvents;
         this.iceServers = iceServers;
         this.executor = executor;
         this.candidatePolicy = CandidatePolicy.forForceRelay(config.forceRelay());
