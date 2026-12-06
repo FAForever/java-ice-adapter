@@ -21,17 +21,12 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
-import org.ice4j.TransportAddress;
-import org.ice4j.ice.Candidate;
-import org.ice4j.ice.CandidatePair;
-import org.ice4j.ice.CandidateType;
-import org.ice4j.ice.Component;
 
 /**
  * Handles calls from JsonRPC (the client)
@@ -150,43 +145,22 @@ public class RPCHandler {
             lockStatus.lock();
             try {
                 gameSession.getPeers().values().stream()
-                        .map(peer -> {
-                            IceStatus.IceRelay.IceRelayICEState iceRelayICEState =
-                                    new IceStatus.IceRelay.IceRelayICEState(
-                                            peer.isLocalOffer(),
-                                            peer.getIce().getIceState().getMessage(),
-                                            "",
-                                            "",
-                                            peer.getIce().isConnected(),
-                                            Optional.ofNullable(peer.getIce().getComponent())
-                                                    .map(Component::getSelectedPair)
-                                                    .map(CandidatePair::getLocalCandidate)
-                                                    .map(Candidate::getHostAddress)
-                                                    .map(TransportAddress::toString)
-                                                    .orElse(""),
-                                            Optional.ofNullable(peer.getIce().getComponent())
-                                                    .map(Component::getSelectedPair)
-                                                    .map(CandidatePair::getRemoteCandidate)
-                                                    .map(Candidate::getHostAddress)
-                                                    .map(TransportAddress::toString)
-                                                    .orElse(""),
-                                            Optional.ofNullable(peer.getIce().getComponent())
-                                                    .map(Component::getSelectedPair)
-                                                    .map(CandidatePair::getLocalCandidate)
-                                                    .map(Candidate::getType)
-                                                    .map(CandidateType::toString)
-                                                    .orElse(""),
-                                            Optional.ofNullable(peer.getIce().getComponent())
-                                                    .map(Component::getSelectedPair)
-                                                    .map(CandidatePair::getRemoteCandidate)
-                                                    .map(Candidate::getType)
-                                                    .map(CandidateType::toString)
-                                                    .orElse(""),
-                                            -1.0);
-
-                            return new IceStatus.IceRelay(
-                                    peer.getRemoteId(), peer.getRemoteLogin(), peer.getLocalPort(), iceRelayICEState);
-                        })
+                        .map(Peer::snapshot)
+                        .map(peer -> new IceStatus.IceRelay(
+                                peer.remoteId(),
+                                peer.remoteLogin(),
+                                peer.localPort(),
+                                new IceStatus.IceRelay.IceRelayICEState(
+                                        peer.localOffer(),
+                                        peer.iceState().getMessage(),
+                                        "",
+                                        "",
+                                        peer.connected(),
+                                        Objects.toString(peer.localAddress(), ""),
+                                        Objects.toString(peer.remoteAddress(), ""),
+                                        Objects.toString(peer.localCandidateType(), ""),
+                                        Objects.toString(peer.remoteCandidateType(), ""),
+                                        -1.0)))
                         .forEach(relays::add);
             } finally {
                 lockStatus.unlock();

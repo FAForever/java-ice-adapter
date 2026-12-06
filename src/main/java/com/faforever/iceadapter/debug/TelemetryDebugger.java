@@ -2,8 +2,7 @@ package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.gpgnet.GameState;
-import com.faforever.iceadapter.ice.Peer;
-import com.faforever.iceadapter.ice.PeerConnectivityCheckerModule;
+import com.faforever.iceadapter.ice.PeerSnapshot;
 import com.faforever.iceadapter.rpc.JsonRpcConnection;
 import com.faforever.iceadapter.telemetry.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,7 +18,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingDeque;
 import java.util.concurrent.CompletableFuture;
@@ -28,9 +26,6 @@ import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.TimeUnit;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
-import org.ice4j.ice.Candidate;
-import org.ice4j.ice.CandidatePair;
-import org.ice4j.ice.Component;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
 
@@ -370,27 +365,19 @@ public class TelemetryDebugger implements Debugger, AutoCloseable {
      * Sends an {@link UpdatePeerState} carrying the current ICE state and the candidate types of
      * the currently selected pair (local and remote), if any.
      *
-     * <p>Unlike {@link #peerConnectivityUpdate(Peer)} this method is not rate-limited: ICE state
+     * <p>Unlike {@link #peerConnectivityUpdate(PeerSnapshot)} this method is not rate-limited: ICE state
      * transitions are infrequent and each one is independently meaningful for diagnostics.
      *
      * @param peer peer whose ICE state changed.
      */
     @Override
-    public void peerStateChanged(Peer peer) {
+    public void peerStateChanged(PeerSnapshot peer) {
         sendMessage(new UpdatePeerState(
                 UUID.randomUUID(),
-                peer.getRemoteId(),
-                peer.getIce().getIceState(),
-                Optional.ofNullable(peer.getIce().getComponent())
-                        .map(Component::getSelectedPair)
-                        .map(CandidatePair::getLocalCandidate)
-                        .map(Candidate::getType)
-                        .orElse(null),
-                Optional.ofNullable(peer.getIce().getComponent())
-                        .map(Component::getSelectedPair)
-                        .map(CandidatePair::getRemoteCandidate)
-                        .map(Candidate::getType)
-                        .orElse(null)));
+                peer.remoteId(),
+                peer.iceState(),
+                peer.localCandidateType(),
+                peer.remoteCandidateType()));
     }
 
     /**
@@ -404,30 +391,25 @@ public class TelemetryDebugger implements Debugger, AutoCloseable {
      * @param peer peer whose connectivity sample is being reported.
      */
     @Override
-    public void peerConnectivityUpdate(Peer peer) {
+    public void peerConnectivityUpdate(PeerSnapshot peer) {
         if (!peerRateLimiter
-                .computeIfAbsent(peer.getRemoteId(), i -> RateLimiter.create(1.0))
+                .computeIfAbsent(peer.remoteId(), i -> RateLimiter.create(1.0))
                 .tryAcquire()) {
             // We only want to send one connectivity update per second (per peer)
             log.trace(
                     "Rate limiting prevents connectivity update for peer {} (id {})",
-                    peer.getRemoteLogin(),
-                    peer.getRemoteId());
+                    peer.remoteLogin(),
+                    peer.remoteId());
             return;
         }
 
-        log.trace("Sending connectivity update for peer {} (id {})", peer.getRemoteLogin(), peer.getRemoteId());
+        log.trace("Sending connectivity update for peer {} (id {})", peer.remoteLogin(), peer.remoteId());
 
         sendMessage(new UpdatePeerConnectivity(
                 UUID.randomUUID(),
-                peer.getRemoteId(),
-                Optional.ofNullable(peer.getIce().getConnectivityChecker())
-                        .map(PeerConnectivityCheckerModule::getAverageRTT)
-                        .orElse(null),
-                Optional.ofNullable(peer.getIce().getConnectivityChecker())
-                        .map(PeerConnectivityCheckerModule::getLastPacketReceived)
-                        .map(Instant::ofEpochMilli)
-                        .orElse(null)));
+                peer.remoteId(),
+                peer.averageRttMillis(),
+                Instant.ofEpochMilli(peer.lastEchoAnswerAtMillis())));
     }
 
     /**

@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.faforever.iceadapter.gpgnet.GameState;
-import com.faforever.iceadapter.ice.Peer;
+import com.faforever.iceadapter.ice.PeerSnapshot;
 import com.faforever.iceadapter.rpc.JsonRpcConnection;
 import java.util.ArrayList;
 import java.util.List;
@@ -64,9 +64,9 @@ class DebugFacadeTest {
         public void disconnectFromPeer(int id) {}
 
         @Override
-        public void peerStateChanged(Peer peer) {}
+        public void peerStateChanged(PeerSnapshot peer) {}
 
         @Override
-        public void peerConnectivityUpdate(Peer peer) {}
+        public void peerConnectivityUpdate(PeerSnapshot peer) {}
     }
 }

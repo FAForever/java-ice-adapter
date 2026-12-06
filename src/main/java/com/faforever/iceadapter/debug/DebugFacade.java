@@ -1,7 +1,7 @@
 package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.gpgnet.GameState;
-import com.faforever.iceadapter.ice.Peer;
+import com.faforever.iceadapter.ice.PeerSnapshot;
 import com.faforever.iceadapter.rpc.JsonRpcConnection;
 import com.faforever.iceadapter.telemetry.CoturnServer;
 import java.util.Collection;
@@ -63,12 +63,12 @@ public class DebugFacade implements Debugger {
     }
 
     @Override
-    public void peerStateChanged(Peer peer) {
+    public void peerStateChanged(PeerSnapshot peer) {
         forEach(d -> d.peerStateChanged(peer));
     }
 
     @Override
-    public void peerConnectivityUpdate(Peer peer) {
+    public void peerConnectivityUpdate(PeerSnapshot peer) {
         forEach(d -> d.peerConnectivityUpdate(peer));
     }
 

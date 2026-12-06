@@ -58,6 +58,11 @@ public class Peer {
         return gameData.getLocalPort();
     }
 
+    /** What the diagnostics show about this peer right now. */
+    public PeerSnapshot snapshot() {
+        return ice.snapshot(getLocalPort());
+    }
+
     /**
      * Forwards data received on ICE to FA
      */
