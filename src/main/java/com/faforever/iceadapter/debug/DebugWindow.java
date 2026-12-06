@@ -74,9 +74,7 @@ public class DebugWindow extends Application implements Debugger {
 
         if (Debug.ENABLE_DEBUG_WINDOW) {
             CompletableFuture.runAsync(
-                    () -> runOnUIThread(stage::show),
-                    CompletableFuture.delayedExecutor(
-                            Debug.DELAY_UI_MS, TimeUnit.MILLISECONDS, IceAdapter.getExecutor()));
+                    () -> runOnUIThread(stage::show), Debug.executor().after(Debug.DELAY_UI_MS, TimeUnit.MILLISECONDS));
         }
 
         log.info("Created debug window.");
@@ -84,8 +82,7 @@ public class DebugWindow extends Application implements Debugger {
         if (Debug.ENABLE_INFO_WINDOW) {
             CompletableFuture.runAsync(
                     () -> runOnUIThread(() -> new InfoWindow().init()),
-                    CompletableFuture.delayedExecutor(
-                            Debug.DELAY_UI_MS, TimeUnit.MILLISECONDS, IceAdapter.getExecutor()));
+                    Debug.executor().after(Debug.DELAY_UI_MS, TimeUnit.MILLISECONDS));
         }
     }
 

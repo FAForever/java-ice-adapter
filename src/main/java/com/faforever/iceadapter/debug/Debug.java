@@ -1,7 +1,7 @@
 package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
-import com.faforever.iceadapter.IceAdapter;
+import com.faforever.iceadapter.util.AdapterExecutor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.IntConsumer;
@@ -26,6 +26,9 @@ public class Debug {
     /** Stops the adapter with the given exit status, for the windows' kill buttons. */
     private static volatile IntConsumer shutdown = status -> {};
 
+    /** Runs the windows' background tasks. */
+    private static volatile AdapterExecutor executor;
+
     private static TelemetryDebugger telemetryDebugger;
 
     private static final DebugFacade debugFacade = new DebugFacade();
@@ -38,8 +41,9 @@ public class Debug {
         debugFacade.remove(debugger);
     }
 
-    public static void init(AdapterConfig config, IntConsumer shutdown) {
+    public static void init(AdapterConfig config, AdapterExecutor executor, IntConsumer shutdown) {
         Debug.config = config;
+        Debug.executor = executor;
         Debug.shutdown = shutdown;
         telemetryDebugger =
                 new TelemetryDebugger(config.telemetryServer(), config.gameId(), config.id(), config.login());
@@ -90,7 +94,7 @@ public class Debug {
                             log.error("Could not create DebugWindow. Running without debug window.", e);
                         }
                     },
-                    IceAdapter.getExecutor());
+                    executor);
         } else {
             log.info("No JavaFX support detected. Running without debug window.");
         }
@@ -101,6 +105,11 @@ public class Debug {
             telemetryDebugger.close();
             telemetryDebugger = null;
         }
+    }
+
+    /** The adapter's executor, for the windows. */
+    public static AdapterExecutor executor() {
+        return executor;
     }
 
     /** Stops the adapter, as asked for in one of the windows. */

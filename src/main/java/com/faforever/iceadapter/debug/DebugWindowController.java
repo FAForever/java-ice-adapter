@@ -55,7 +55,7 @@ public class DebugWindowController {
     public void reconnectToPeer(DebugWindow.DebugPeer peer) {
         if (peer != null) {
             CompletableFuture.runAsync(
-                    () -> IceAdapter.getGameSession().reconnectToPeer(peer.getId()), IceAdapter.getExecutor());
+                    () -> IceAdapter.getGameSession().reconnectToPeer(peer.getId()), Debug.executor());
         }
     }
 

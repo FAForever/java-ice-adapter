@@ -6,6 +6,7 @@ import com.faforever.iceadapter.telemetry.CoturnServer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -29,10 +30,13 @@ public class IceServerRegistry {
     }
 
     private final int pingCount;
+    private final Executor executor;
     private final AtomicReference<List<IceServer>> servers = new AtomicReference<>(List.of());
 
-    public IceServerRegistry(int pingCount) {
+    /** {@code executor} runs the pings. */
+    public IceServerRegistry(int pingCount, Executor executor) {
         this.pingCount = pingCount;
+        this.executor = executor;
     }
 
     /** The servers set last, empty until the client sets some. Never changes once returned. */
@@ -46,7 +50,7 @@ public class IceServerRegistry {
      */
     public void set(List<Map<String, Object>> iceServersData) {
         // One probe per call, so each host is pinged once even if several servers name it.
-        LatencyProbe latencyProbe = pingCount > 0 ? new PingLatencyProbe(pingCount) : LatencyProbe.NONE;
+        LatencyProbe latencyProbe = pingCount > 0 ? new PingLatencyProbe(pingCount, executor) : LatencyProbe.NONE;
         List<IceServer> fromClient = iceServersData.stream()
                 .map(data -> IceServer.fromClient(data, latencyProbe))
                 .toList();

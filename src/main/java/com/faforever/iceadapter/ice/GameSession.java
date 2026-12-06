@@ -4,6 +4,7 @@ import static com.faforever.iceadapter.debug.Debug.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
 import com.faforever.iceadapter.rpc.RPCService;
+import com.faforever.iceadapter.util.AdapterExecutor;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,16 +32,21 @@ public class GameSession {
     private final IceServerRegistry iceServers;
 
     @Getter
+    private final AdapterExecutor executor;
+
+    @Getter
     private final Map<Integer, Peer> peers = new ConcurrentHashMap<>();
 
     @Getter
     @Setter
     private volatile boolean gameEnded = false;
 
-    public GameSession(AdapterConfig config, RPCService rpcService, IceServerRegistry iceServers) {
+    public GameSession(
+            AdapterConfig config, RPCService rpcService, IceServerRegistry iceServers, AdapterExecutor executor) {
         this.config = config;
         this.rpcService = rpcService;
         this.iceServers = iceServers;
+        this.executor = executor;
         this.candidatePolicy = CandidatePolicy.forForceRelay(config.forceRelay());
     }
 

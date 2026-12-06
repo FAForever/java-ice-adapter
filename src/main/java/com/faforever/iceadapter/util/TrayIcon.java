@@ -1,6 +1,5 @@
 package com.faforever.iceadapter.util;
 
-import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.debug.Debug;
 import com.faforever.iceadapter.debug.DebugWindow;
 import com.faforever.iceadapter.debug.InfoWindow;
@@ -12,6 +11,7 @@ import java.awt.event.MouseListener;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 import lombok.extern.slf4j.Slf4j;
@@ -22,7 +22,11 @@ public class TrayIcon {
     public static final String FAF_LOGO_FILE = "faf-logo.png";
     private static volatile java.awt.TrayIcon trayIcon;
 
-    public static void create() {
+    /** Opens the windows when the icon is clicked. */
+    private static volatile Executor executor;
+
+    public static void create(Executor executor) {
+        TrayIcon.executor = executor;
         if (!isTrayIconSupported()) {
             log.warn("Tray icon not supported");
             return;
@@ -63,7 +67,7 @@ public class TrayIcon {
                                 InfoWindow.INSTANCE.show();
                             }
                         },
-                        IceAdapter.getExecutor());
+                        executor);
             }
 
             @Override
