@@ -21,7 +21,7 @@
     </encoder>
   </appender>
 
-  <appender name="TEXTAREA" class="com.faforever.iceadapter.debug.TextAreaLogAppender">
+  <appender name="TEXTAREA" class="com.faforever.iceadapter.diagnostics.TextAreaLogAppender">
     <encoder>
       <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{5} - %msg%n</pattern>
     </encoder>

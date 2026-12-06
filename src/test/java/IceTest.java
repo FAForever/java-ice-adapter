@@ -1,5 +1,5 @@
-import com.faforever.iceadapter.ice.CandidatePacket;
-import com.faforever.iceadapter.ice.CandidatesMessage;
+import com.faforever.iceadapter.model.CandidatePacket;
+import com.faforever.iceadapter.model.CandidatesMessage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.io.DataInputStream;
