@@ -3,7 +3,6 @@ package com.faforever.iceadapter.gpgnet;
 import static com.faforever.iceadapter.debug.Debug.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
-import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.rpc.RPCService;
 import com.faforever.iceadapter.util.LockUtil;
 import java.io.IOException;
@@ -14,6 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
@@ -46,7 +46,7 @@ public class GPGNetServer implements AutoCloseable {
         return lobbyInitMode;
     }
 
-    public void init(AdapterConfig config, RPCService rpcService, GameConnectionListener listener) {
+    public void init(AdapterConfig config, RPCService rpcService, Executor executor, GameConnectionListener listener) {
         this.config = config;
         this.rpcService = rpcService;
         this.listener = listener;
@@ -58,7 +58,7 @@ public class GPGNetServer implements AutoCloseable {
             listener.onServerFailed();
         }
 
-        CompletableFuture.runAsync(this::acceptThread, IceAdapter.getExecutor());
+        CompletableFuture.runAsync(this::acceptThread, executor);
         log.info("GPGNetServer started");
     }
 

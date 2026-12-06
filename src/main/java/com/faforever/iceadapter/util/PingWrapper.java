@@ -1,11 +1,11 @@
 package com.faforever.iceadapter.util;
 
-import com.faforever.iceadapter.IceAdapter;
 import com.google.common.io.CharStreams;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
@@ -22,7 +22,7 @@ public class PingWrapper {
     /*
      * Get the round trip time to an address.
      */
-    public static CompletableFuture<Double> getLatency(String address, Integer count) {
+    public static CompletableFuture<Double> getLatency(String address, Integer count, Executor executor) {
         try {
             Process process;
             Pattern output_pattern;
@@ -57,7 +57,7 @@ public class PingWrapper {
                             throw new CompletionException(e);
                         }
                     },
-                    IceAdapter.getExecutor());
+                    executor);
         } catch (IOException e) {
             CompletableFuture<Double> future = new CompletableFuture<>();
             future.completeExceptionally(e);

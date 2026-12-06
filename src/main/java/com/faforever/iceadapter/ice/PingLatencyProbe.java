@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.function.Function;
 
 /**
@@ -17,8 +18,8 @@ final class PingLatencyProbe implements LatencyProbe {
     private final Map<String, CompletableFuture<OptionalDouble>> roundTrips = new ConcurrentHashMap<>();
 
     /** Sends {@code pingCount} echo requests per host ({@code --ping-count}). */
-    PingLatencyProbe(int pingCount) {
-        this(host -> PingWrapper.getLatency(host, pingCount));
+    PingLatencyProbe(int pingCount, Executor executor) {
+        this(host -> PingWrapper.getLatency(host, pingCount, executor));
     }
 
     PingLatencyProbe(Function<String, CompletableFuture<Double>> ping) {

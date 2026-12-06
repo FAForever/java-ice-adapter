@@ -2,7 +2,6 @@ package com.faforever.iceadapter.ice;
 
 import static com.faforever.iceadapter.debug.Debug.debug;
 
-import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.util.LockUtil;
 import com.google.common.primitives.Longs;
 import java.util.Arrays;
@@ -138,7 +137,7 @@ public class PeerConnectivityCheckerModule {
                         "Didn't receive any answer to echo requests for the past {}ms from {}, aborting connection",
                         timeoutMs,
                         peer.getRemoteLogin());
-                CompletableFuture.runAsync(ice::onConnectionLost, IceAdapter.getExecutor());
+                CompletableFuture.runAsync(ice::onConnectionLost, ice.getExecutor());
                 return;
             }
         }

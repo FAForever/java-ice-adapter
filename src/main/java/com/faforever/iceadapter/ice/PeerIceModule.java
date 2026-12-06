@@ -5,6 +5,7 @@ import static com.faforever.iceadapter.ice.IceState.*;
 
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.rpc.RPCService;
+import com.faforever.iceadapter.util.AdapterExecutor;
 import com.faforever.iceadapter.util.AgentUtil;
 import com.faforever.iceadapter.util.CandidateUtil;
 import com.faforever.iceadapter.util.LockUtil;
@@ -51,6 +52,7 @@ public class PeerIceModule {
     private final RPCService rpcService;
     private final CandidatePolicy candidatePolicy;
     private final IceServerRegistry iceServers;
+    private final AdapterExecutor executor;
 
     private Agent agent;
     private IceMediaStream mediaStream;
@@ -87,11 +89,16 @@ public class PeerIceModule {
     private final Lock lockMessageReceived = new ReentrantLock();
 
     public PeerIceModule(
-            Peer peer, RPCService rpcService, CandidatePolicy candidatePolicy, IceServerRegistry iceServers) {
+            Peer peer,
+            RPCService rpcService,
+            CandidatePolicy candidatePolicy,
+            IceServerRegistry iceServers,
+            AdapterExecutor executor) {
         this.peer = peer;
         this.rpcService = rpcService;
         this.candidatePolicy = candidatePolicy;
         this.iceServers = iceServers;
+        this.executor = executor;
     }
 
     /**
@@ -196,7 +203,7 @@ public class PeerIceModule {
                         throw new RuntimeException(e);
                     }
                 },
-                IceAdapter.getExecutor());
+                executor);
 
         CompletableFuture.runAsync(
                 () -> {
@@ -204,19 +211,19 @@ public class PeerIceModule {
                         gatheringFuture.cancel(true);
                     }
                 },
-                CompletableFuture.delayedExecutor(5000, TimeUnit.MILLISECONDS, IceAdapter.getExecutor()));
+                executor.after(5000, TimeUnit.MILLISECONDS));
 
         try {
             gatheringFuture.join();
         } catch (CompletionException e) {
             // Completed exceptionally
             log.error("{} Error while creating stream component/gathering candidates", getLogPrefix(), e);
-            CompletableFuture.runAsync(this::onConnectionLost, IceAdapter.getExecutor());
+            CompletableFuture.runAsync(this::onConnectionLost, executor);
             return;
         } catch (CancellationException e) {
             // was cancelled due to timeout
             log.error("{} Gathering candidates timed out", getLogPrefix(), e);
-            CompletableFuture.runAsync(this::onConnectionLost, IceAdapter.getExecutor());
+            CompletableFuture.runAsync(this::onConnectionLost, executor);
             return;
         }
         for (LocalCandidate candidate : component.getLocalCandidates()) {
@@ -269,8 +276,7 @@ public class PeerIceModule {
                         onConnectionLost();
                     }
                 },
-                CompletableFuture.delayedExecutor(
-                        answerTimeoutMillis, TimeUnit.MILLISECONDS, IceAdapter.getExecutor()));
+                executor.after(answerTimeoutMillis, TimeUnit.MILLISECONDS));
     }
 
     /** How long an offer waits for its answer at {@code level}: 6 s, doubling per level, up to 24 s. */
@@ -365,7 +371,7 @@ public class PeerIceModule {
 
                         startIce();
                     },
-                    IceAdapter.getExecutor());
+                    executor);
         });
     }
 
@@ -479,14 +485,10 @@ public class PeerIceModule {
 
             if (previousState == CONNECTED && peer.isLocalOffer()) {
                 // We were connected before, retry immediately
-                CompletableFuture.runAsync(
-                        this::initiateIce,
-                        CompletableFuture.delayedExecutor(0, TimeUnit.MILLISECONDS, IceAdapter.getExecutor()));
+                CompletableFuture.runAsync(this::initiateIce, executor.after(0, TimeUnit.MILLISECONDS));
             } else if (peer.isLocalOffer()) {
                 // Last ice attempt didn't succeed, so wait a bit
-                CompletableFuture.runAsync(
-                        this::initiateIce,
-                        CompletableFuture.delayedExecutor(5000, TimeUnit.MILLISECONDS, IceAdapter.getExecutor()));
+                CompletableFuture.runAsync(this::initiateIce, executor.after(5000, TimeUnit.MILLISECONDS));
             }
         });
     }

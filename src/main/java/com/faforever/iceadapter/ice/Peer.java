@@ -48,7 +48,11 @@ public class Peer {
         this.localOffer = localOffer;
         this.preferredPort = preferredPort;
         this.ice = new PeerIceModule(
-                this, gameSession.getRpcService(), gameSession.getCandidatePolicy(), gameSession.getIceServers());
+                this,
+                gameSession.getRpcService(),
+                gameSession.getCandidatePolicy(),
+                gameSession.getIceServers(),
+                gameSession.getExecutor());
         this.traffic = new PeerTrafficStats(getPeerIdentifier());
 
         log.debug(
@@ -56,10 +60,10 @@ public class Peer {
 
         faSocket = initForwarding(preferredPort);
 
-        CompletableFuture.runAsync(this::faListener, IceAdapter.getExecutor());
+        CompletableFuture.runAsync(this::faListener, gameSession.getExecutor());
 
         if (localOffer) {
-            CompletableFuture.runAsync(ice::initiateIce, IceAdapter.getExecutor());
+            CompletableFuture.runAsync(ice::initiateIce, gameSession.getExecutor());
         }
     }
 

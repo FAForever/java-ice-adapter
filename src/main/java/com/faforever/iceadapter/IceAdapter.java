@@ -9,7 +9,7 @@ import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.GameSession;
 import com.faforever.iceadapter.ice.IceServerRegistry;
 import com.faforever.iceadapter.rpc.RPCService;
-import com.faforever.iceadapter.util.ExecutorHolder;
+import com.faforever.iceadapter.util.AdapterExecutor;
 import com.faforever.iceadapter.util.LockUtil;
 import com.faforever.iceadapter.util.NetworkAdapters;
 import com.faforever.iceadapter.util.TrayIcon;
@@ -31,8 +31,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     private static final String VERSION = Optional.ofNullable(
                     IceAdapter.class.getPackage().getImplementationVersion())
             .orElse("SNAPSHOT");
-    // Still static until the executor and the session are handed around too
-    private static final ExecutorService EXECUTOR = ExecutorHolder.getExecutor();
+    // Still static until the session is handed around too
     private static volatile GameSession GAME_SESSION;
     private static final Lock lockGameSession = new ReentrantLock();
 
@@ -47,10 +46,11 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     private final GPGNetServer gpgNetServer = new GPGNetServer();
     private final RPCService rpcService = new RPCService();
     private final IceServerRegistry iceServers;
+    private final AdapterExecutor executor = new AdapterExecutor();
 
     public IceAdapter(AdapterConfig config) {
         this.config = config;
-        this.iceServers = new IceServerRegistry(config.pingCount());
+        this.iceServers = new IceServerRegistry(config.pingCount(), executor);
     }
 
     /** Before anything else touches ice4j: it reads its configuration once. */
@@ -73,11 +73,11 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         Debug.DELAY_UI_MS = config.delayUiMs();
         Debug.ENABLE_DEBUG_WINDOW = config.debugWindow();
         Debug.ENABLE_INFO_WINDOW = config.infoWindow();
-        Debug.init(config, this::close);
+        Debug.init(config, executor, this::close);
 
-        TrayIcon.create();
+        TrayIcon.create(executor);
 
-        gpgNetServer.init(config, rpcService, this);
+        gpgNetServer.init(config, rpcService, executor, this);
         rpcService.init(config, gpgNetServer, iceServers, this);
 
         debug().startupComplete();
@@ -130,7 +130,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
                 GAME_SESSION = null;
             }
 
-            GAME_SESSION = new GameSession(config, rpcService, iceServers);
+            GAME_SESSION = new GameSession(config, rpcService, iceServers, executor);
         });
     }
 
@@ -181,8 +181,9 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         Debug.close();
         TrayIcon.close();
 
-        EXECUTOR.shutdown();
-        CompletableFuture.runAsync(EXECUTOR::shutdownNow, CompletableFuture.delayedExecutor(250, TimeUnit.MILLISECONDS))
+        executor.shutdown();
+        // On the JDK's delay scheduler, not the adapter's, which this stops
+        CompletableFuture.runAsync(executor::shutdownNow, CompletableFuture.delayedExecutor(250, TimeUnit.MILLISECONDS))
                 .thenRunAsync(() -> System.exit(status), CompletableFuture.delayedExecutor(250, TimeUnit.MILLISECONDS));
     }
 
@@ -193,10 +194,6 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
 
     public static String getVersion() {
         return VERSION;
-    }
-
-    public static Executor getExecutor() {
-        return EXECUTOR;
     }
 
     public static GameSession getGameSession() {

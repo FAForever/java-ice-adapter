@@ -18,7 +18,7 @@ class IceServerRegistryTest {
 
     @Test
     void isEmptyUntilTheClientSetsServers() {
-        IceServerRegistry registry = new IceServerRegistry(0);
+        IceServerRegistry registry = new IceServerRegistry(0, Runnable::run);
 
         assertTrue(registry.get().isEmpty());
         assertEquals(0, registry.addressCount());
@@ -26,7 +26,7 @@ class IceServerRegistryTest {
 
     @Test
     void addsThePublicStunServersToThoseOfTheClient() {
-        IceServerRegistry registry = new IceServerRegistry(0);
+        IceServerRegistry registry = new IceServerRegistry(0, Runnable::run);
 
         registry.set(List.of(TURN_SERVER));
 
@@ -39,7 +39,7 @@ class IceServerRegistryTest {
 
     @Test
     void replacesTheListAsAWholeAndLeavesAnEarlierOneUnchanged() {
-        IceServerRegistry registry = new IceServerRegistry(0);
+        IceServerRegistry registry = new IceServerRegistry(0, Runnable::run);
         registry.set(List.of(TURN_SERVER));
         List<IceServer> before = registry.get();
 

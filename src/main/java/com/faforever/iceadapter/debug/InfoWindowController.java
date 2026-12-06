@@ -1,6 +1,5 @@
 package com.faforever.iceadapter.debug;
 
-import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.util.TrayIcon;
 import java.awt.*;
 import java.io.IOException;
@@ -31,7 +30,7 @@ public class InfoWindowController {
     }
 
     public void onShowDebugWindowClicked(ActionEvent actionEvent) {
-        DebugWindow.INSTANCE.thenAcceptAsync(DebugWindow::showWindow, IceAdapter.getExecutor());
+        DebugWindow.INSTANCE.thenAcceptAsync(DebugWindow::showWindow, Debug.executor());
     }
 
     @SneakyThrows
@@ -50,7 +49,7 @@ public class InfoWindowController {
                         throw new RuntimeException(e);
                     }
                 },
-                IceAdapter.getExecutor());
+                Debug.executor());
     }
 
     public void onMinimizeToTrayClicked(ActionEvent actionEvent) {
