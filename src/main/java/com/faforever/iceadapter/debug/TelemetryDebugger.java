@@ -1,7 +1,6 @@
 package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.IceAdapter;
-import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.ice.Peer;
 import com.faforever.iceadapter.ice.PeerConnectivityCheckerModule;
@@ -326,20 +325,19 @@ public class TelemetryDebugger implements Debugger, AutoCloseable {
 
     /**
      * Sends an {@link UpdateGpgnetState} reflecting the current GPGNet connection state -
-     * {@code GAME_CONNECTED} when {@link GPGNetServer#isConnected()} is {@code true}, otherwise
+     * {@code GAME_CONNECTED} when a game is connected, otherwise
      * {@code WAITING_FOR_GAME}.
      */
     @Override
-    public void gpgnetConnectedDisconnected() {
-        sendMessage(new UpdateGpgnetState(
-                UUID.randomUUID(), GPGNetServer.isConnected() ? "GAME_CONNECTED" : "WAITING_FOR_GAME"));
+    public void gpgnetConnectedDisconnected(boolean connected, GameState gameState) {
+        sendMessage(new UpdateGpgnetState(UUID.randomUUID(), connected ? "GAME_CONNECTED" : "WAITING_FOR_GAME"));
     }
 
     /**
      * Sends an {@link UpdateGameState} carrying the game state FA just reported.
      */
     @Override
-    public void gameStateChanged(GameState gameState) {
+    public void gameStateChanged(GameState gameState, GameState currentGameState) {
         sendMessage(new UpdateGameState(UUID.randomUUID(), gameState));
     }
 

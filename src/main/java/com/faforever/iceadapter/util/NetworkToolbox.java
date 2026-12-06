@@ -1,6 +1,5 @@
 package com.faforever.iceadapter.util;
 
-import com.faforever.iceadapter.IceAdapter;
 import java.io.IOException;
 import java.net.DatagramSocket;
 import java.net.ServerSocket;
@@ -17,7 +16,8 @@ public class NetworkToolbox {
      * Returns a free TCP port by generating random ports within the specified range and opening/closing a socket on them
      * @param min Minimum port, inclusive
      * @param max Maximum port, exclusive
-     * @return the discovered port, -1 if no port could be found
+     * @return the discovered port
+     * @throws NoFreePortException if no port could be found
      */
     public static int findFreeTCPPort(int min, int max) {
 
@@ -33,15 +33,15 @@ public class NetworkToolbox {
         }
 
         log.error("Could not find a free tcp port");
-        IceAdapter.close(-1);
-        return -1;
+        throw new NoFreePortException("Could not find a free tcp port");
     }
 
     /**
      * Returns a free UDP port by generating random ports within the specified range and opening/closing a socket on them
      * @param min Minimum port, inclusive
      * @param max Maximum port, exclusive
-     * @return the discovered port, -1 if no port could be found
+     * @return the discovered port
+     * @throws NoFreePortException if no port could be found
      */
     public static int findFreeUDPPort(int min, int max) {
 
@@ -57,7 +57,6 @@ public class NetworkToolbox {
         }
 
         log.error("Could not find a free udp port");
-        IceAdapter.close(-1);
-        return -1;
+        throw new NoFreePortException("Could not find a free udp port");
     }
 }

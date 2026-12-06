@@ -43,13 +43,13 @@ public class DebugFacade implements Debugger {
     }
 
     @Override
-    public void gpgnetConnectedDisconnected() {
-        forEach(Debugger::gpgnetConnectedDisconnected);
+    public void gpgnetConnectedDisconnected(boolean connected, GameState gameState) {
+        forEach(d -> d.gpgnetConnectedDisconnected(connected, gameState));
     }
 
     @Override
-    public void gameStateChanged(GameState gameState) {
-        forEach(d -> d.gameStateChanged(gameState));
+    public void gameStateChanged(GameState gameState, GameState currentGameState) {
+        forEach(d -> d.gameStateChanged(gameState, currentGameState));
     }
 
     @Override

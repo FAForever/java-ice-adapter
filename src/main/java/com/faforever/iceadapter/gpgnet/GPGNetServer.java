@@ -23,12 +23,11 @@ import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public class GPGNetServer implements AutoCloseable {
-    private static GPGNetServer INSTANCE;
-
     private final Lock lockSocket = new ReentrantLock();
 
     private AdapterConfig config;
     private RPCService rpcService;
+    private GameConnectionListener listener;
     private ServerSocket serverSocket;
     private volatile GPGNetClient currentClient;
 
@@ -43,20 +42,20 @@ public class GPGNetServer implements AutoCloseable {
     @Setter
     private volatile LobbyInitMode lobbyInitMode = LobbyInitMode.NORMAL;
 
-    public static LobbyInitMode getLobbyInitMode() {
-        return INSTANCE.lobbyInitMode;
+    public LobbyInitMode getLobbyInitMode() {
+        return lobbyInitMode;
     }
 
-    public void init(AdapterConfig config, RPCService rpcService) {
-        INSTANCE = this;
+    public void init(AdapterConfig config, RPCService rpcService, GameConnectionListener listener) {
         this.config = config;
         this.rpcService = rpcService;
+        this.listener = listener;
 
         try {
             this.serverSocket = new ServerSocket(config.gpgnetPort());
         } catch (IOException e) {
             log.error("Couldn't start GPGNetServer", e);
-            IceAdapter.close(-1);
+            listener.onServerFailed();
         }
 
         CompletableFuture.runAsync(this::acceptThread, IceAdapter.getExecutor());
@@ -117,14 +116,16 @@ public class GPGNetServer implements AutoCloseable {
                         lobbyFuture.complete(this);
                     }
 
-                    debug().gameStateChanged(gameState);
+                    // Under the lock that replacing the client takes: a replaced client's event, carrying the state
+                    // of whichever client was current when it was captured, must not overtake its successor's events.
+                    GameState reported = gameState;
+                    LockUtil.executeWithLock(
+                            lockSocket,
+                            () -> debug().gameStateChanged(
+                                            reported,
+                                            GPGNetServer.this.getGameState().orElse(null)));
                 }
-                case "GameEnded" -> {
-                    if (IceAdapter.getGameSession() != null) {
-                        IceAdapter.getGameSession().setGameEnded(true);
-                        log.info("GameEnded received, stopping reconnects...");
-                    }
-                }
+                case "GameEnded" -> listener.onGameEnded();
                 default -> {
                     // No need to log, as we are not processing all messages but just forward them via RPC
                 }
@@ -221,8 +222,8 @@ public class GPGNetServer implements AutoCloseable {
 
             rpcService.onConnectionStateChanged("Disconnected");
 
-            IceAdapter.onFAShutdown();
-            debug().gpgnetConnectedDisconnected();
+            listener.onGameConnectionLost();
+            debug().gpgnetConnectedDisconnected(false, null);
         });
     }
 
@@ -247,7 +248,7 @@ public class GPGNetServer implements AutoCloseable {
                     log.info("GPGNetClient has connected");
                     rpcService.onConnectionStateChanged("Connected");
                     clientFuture.complete(client);
-                    debug().gpgnetConnectedDisconnected();
+                    debug().gpgnetConnectedDisconnected(true, client.getGameState());
 
                     // Last, so everything above sees the client before its first message is processed.
                     client.start();
@@ -267,16 +268,16 @@ public class GPGNetServer implements AutoCloseable {
     /**
      * @return whether the game is connected via GPGNET
      */
-    public static boolean isConnected() {
-        return INSTANCE.currentClient != null;
+    public boolean isConnected() {
+        return currentClient != null;
     }
 
-    public static String getGameStateString() {
+    public String getGameStateString() {
         return getGameState().map(GameState::getName).orElse("");
     }
 
-    public static Optional<GameState> getGameState() {
-        return Optional.ofNullable(INSTANCE.currentClient).map(GPGNetClient::getGameState);
+    public Optional<GameState> getGameState() {
+        return Optional.ofNullable(currentClient).map(GPGNetClient::getGameState);
     }
 
     /**
