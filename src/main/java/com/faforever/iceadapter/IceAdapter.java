@@ -5,8 +5,11 @@ import com.faforever.iceadapter.gpgnet.GPGNetServer;
 import com.faforever.iceadapter.gpgnet.GameConnectionListener;
 import com.faforever.iceadapter.gpgnet.GameState;
 import com.faforever.iceadapter.gpgnet.GpgnetMessage;
+import com.faforever.iceadapter.ice.CandidatesMessage;
 import com.faforever.iceadapter.ice.GameSession;
 import com.faforever.iceadapter.ice.IceServerRegistry;
+import com.faforever.iceadapter.ice.Peer;
+import com.faforever.iceadapter.ice.PeerSnapshot;
 import com.faforever.iceadapter.rpc.RPCService;
 import com.faforever.iceadapter.util.AdapterExecutor;
 import com.faforever.iceadapter.util.LockUtil;
@@ -26,13 +29,10 @@ import org.ice4j.ice.harvest.HarvestConfig;
  * game's connection.
  */
 @Slf4j
-public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectionListener {
+public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectionListener, AdapterControl {
     private static final String VERSION = Optional.ofNullable(
                     IceAdapter.class.getPackage().getImplementationVersion())
             .orElse("SNAPSHOT");
-    // Still static until the session is handed around too
-    private static volatile GameSession GAME_SESSION;
-    private static final Lock lockGameSession = new ReentrantLock();
 
     /**
      * ice4j drops every candidate pair beyond this from the check list. Its default of 100 is full of host pairs once
@@ -46,6 +46,10 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     private final RPCService rpcService = new RPCService();
     private final IceServerRegistry iceServers;
     private final AdapterExecutor executor = new AdapterExecutor();
+
+    // The current game session, from HostGame or JoinGame until the game disconnects; null outside one
+    private volatile GameSession gameSession;
+    private final Lock lockGameSession = new ReentrantLock();
 
     public IceAdapter(AdapterConfig config) {
         this.config = config;
@@ -69,7 +73,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     public void start() {
         configureIce4j();
 
-        Debug.init(config, executor, this::close);
+        Debug.init(config, executor, this);
 
         TrayIcon.create(executor);
 
@@ -90,7 +94,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     public void onJoinGame(String remotePlayerLogin, int remotePlayerId) {
         log.info("onJoinGame {} {}", remotePlayerId, remotePlayerLogin);
         createGameSession();
-        int port = GAME_SESSION.connectToPeer(remotePlayerLogin, remotePlayerId, false, 0);
+        int port = gameSession.connectToPeer(remotePlayerLogin, remotePlayerId, false, 0);
 
         gpgNetServer.send(new GpgnetMessage.JoinGame(port, remotePlayerLogin, remotePlayerId));
     }
@@ -106,7 +110,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         }
 
         log.info("onConnectToPeer {} {}, offer: {}", remotePlayerId, remotePlayerLogin, offer);
-        int port = GAME_SESSION.connectToPeer(remotePlayerLogin, remotePlayerId, offer, 0);
+        int port = gameSession.connectToPeer(remotePlayerLogin, remotePlayerId, offer, 0);
 
         gpgNetServer.send(new GpgnetMessage.ConnectToPeer(port, remotePlayerLogin, remotePlayerId));
     }
@@ -114,19 +118,19 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     @Override
     public void onDisconnectFromPeer(int remotePlayerId) {
         log.info("onDisconnectFromPeer {}", remotePlayerId);
-        GAME_SESSION.disconnectFromPeer(remotePlayerId);
+        gameSession.disconnectFromPeer(remotePlayerId);
 
         gpgNetServer.send(new GpgnetMessage.DisconnectFromPeer(remotePlayerId));
     }
 
     private void createGameSession() {
         LockUtil.executeWithLock(lockGameSession, () -> {
-            if (GAME_SESSION != null) {
-                GAME_SESSION.close();
-                GAME_SESSION = null;
+            if (gameSession != null) {
+                gameSession.close();
+                gameSession = null;
             }
 
-            GAME_SESSION = new GameSession(config, rpcService, iceServers, executor);
+            gameSession = new GameSession(config, rpcService, iceServers, executor);
         });
     }
 
@@ -137,10 +141,10 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     @Override
     public void onGameConnectionLost() {
         LockUtil.executeWithLock(lockGameSession, () -> {
-            if (GAME_SESSION != null) {
+            if (gameSession != null) {
                 log.info("FA SHUTDOWN, closing everything");
-                GAME_SESSION.close();
-                GAME_SESSION = null;
+                gameSession.close();
+                gameSession = null;
                 // Do not put code outside of this if clause, else it will be executed multiple times
             }
         });
@@ -148,9 +152,9 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
 
     @Override
     public void onGameEnded() {
-        GameSession gameSession = GAME_SESSION;
-        if (gameSession != null) {
-            gameSession.setGameEnded(true);
+        GameSession current = gameSession;
+        if (current != null) {
+            current.setGameEnded(true);
             log.info("GameEnded received, stopping reconnects...");
         }
     }
@@ -187,7 +191,36 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         return VERSION;
     }
 
-    public static GameSession getGameSession() {
-        return GAME_SESSION;
+    @Override
+    public boolean onIceMsg(int remotePlayerId, CandidatesMessage message) {
+        GameSession current = gameSession;
+        // Unlikely to be missing: the session comes with HostGame/JoinGame, the peer with ConnectToPeer
+        Peer peer = current == null ? null : current.getPeers().get(remotePlayerId);
+        if (peer == null) {
+            return false;
+        }
+        peer.getIce().onIceMessageReceived(message);
+        return true;
+    }
+
+    @Override
+    public List<PeerSnapshot> peerSnapshots() {
+        GameSession current = gameSession;
+        return current == null
+                ? List.of()
+                : current.getPeers().values().stream().map(Peer::snapshot).toList();
+    }
+
+    @Override
+    public void reconnectToPeer(int remotePlayerId) {
+        GameSession current = gameSession;
+        if (current != null) {
+            current.reconnectToPeer(remotePlayerId);
+        }
+    }
+
+    @Override
+    public void stop(int status) {
+        close(status);
     }
 }

@@ -8,9 +8,7 @@ import com.faforever.iceadapter.IceStatus;
 import com.faforever.iceadapter.gpgnet.GpgnetMessage;
 import com.faforever.iceadapter.gpgnet.LobbyInitMode;
 import com.faforever.iceadapter.ice.CandidatesMessage;
-import com.faforever.iceadapter.ice.GameSession;
 import com.faforever.iceadapter.ice.IceServerRegistry;
-import com.faforever.iceadapter.ice.Peer;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -102,20 +100,12 @@ public class RPCHandler {
     }
 
     public void iceMsg(long remotePlayerId, String msg) {
-        boolean err = true;
-
-        GameSession gameSession = IceAdapter.getGameSession();
-        if (gameSession != null) { // This is highly unlikely, game session got created if JoinGame/HostGame came first
-            Peer peer = gameSession.getPeers().get((int) remotePlayerId);
-            if (peer != null) { // This is highly unlikely, peer is present if connectToPeer was called first
-                try {
-                    peer.getIce().onIceMessageReceived(objectMapper.readValue(msg, CandidatesMessage.class));
-                    err = false;
-                } catch (IOException e) {
-                    log.error("Failed to parse iceMsg {}", msg, e);
-                    return;
-                }
-            }
+        boolean err;
+        try {
+            err = !callbacks.onIceMsg((int) remotePlayerId, objectMapper.readValue(msg, CandidatesMessage.class));
+        } catch (IOException e) {
+            log.error("Failed to parse iceMsg {}", msg, e);
+            return;
         }
 
         if (err) {
@@ -140,31 +130,27 @@ public class RPCHandler {
                 config.gpgnetPort(), gameConnection.isConnected(), gameConnection.getGameStateString(), "-");
 
         List<IceStatus.IceRelay> relays = new ArrayList<>();
-        GameSession gameSession = IceAdapter.getGameSession();
-        if (gameSession != null) {
-            lockStatus.lock();
-            try {
-                gameSession.getPeers().values().stream()
-                        .map(Peer::snapshot)
-                        .map(peer -> new IceStatus.IceRelay(
-                                peer.remoteId(),
-                                peer.remoteLogin(),
-                                peer.localPort(),
-                                new IceStatus.IceRelay.IceRelayICEState(
-                                        peer.localOffer(),
-                                        peer.iceState().getMessage(),
-                                        "",
-                                        "",
-                                        peer.connected(),
-                                        Objects.toString(peer.localAddress(), ""),
-                                        Objects.toString(peer.remoteAddress(), ""),
-                                        Objects.toString(peer.localCandidateType(), ""),
-                                        Objects.toString(peer.remoteCandidateType(), ""),
-                                        -1.0)))
-                        .forEach(relays::add);
-            } finally {
-                lockStatus.unlock();
-            }
+        lockStatus.lock();
+        try {
+            callbacks.peerSnapshots().stream()
+                    .map(peer -> new IceStatus.IceRelay(
+                            peer.remoteId(),
+                            peer.remoteLogin(),
+                            peer.localPort(),
+                            new IceStatus.IceRelay.IceRelayICEState(
+                                    peer.localOffer(),
+                                    peer.iceState().getMessage(),
+                                    "",
+                                    "",
+                                    peer.connected(),
+                                    Objects.toString(peer.localAddress(), ""),
+                                    Objects.toString(peer.remoteAddress(), ""),
+                                    Objects.toString(peer.localCandidateType(), ""),
+                                    Objects.toString(peer.remoteCandidateType(), ""),
+                                    -1.0)))
+                    .forEach(relays::add);
+        } finally {
+            lockStatus.unlock();
         }
 
         IceStatus status = new IceStatus(

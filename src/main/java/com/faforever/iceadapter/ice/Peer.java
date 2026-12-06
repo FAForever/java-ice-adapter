@@ -1,7 +1,6 @@
 package com.faforever.iceadapter.ice;
 
 import com.faforever.iceadapter.AdapterConfig;
-import com.faforever.iceadapter.IceAdapter;
 import java.util.concurrent.CompletableFuture;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -46,8 +45,7 @@ public class Peer {
 
         gameData = new GameDataBridge(getPeerIdentifier(), preferredPort, config.lobbyPort(), traffic);
 
-        gameData.start(
-                gameSession.getExecutor(), () -> IceAdapter.getGameSession() == gameSession, ice::onFaDataReceived);
+        gameData.start(gameSession.getExecutor(), () -> !gameSession.isClosed(), ice::onFaDataReceived);
 
         if (localOffer) {
             CompletableFuture.runAsync(ice::initiateIce, gameSession.getExecutor());

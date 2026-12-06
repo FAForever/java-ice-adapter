@@ -1,6 +1,5 @@
 package com.faforever.iceadapter.debug;
 
-import com.faforever.iceadapter.IceAdapter;
 import java.util.concurrent.CompletableFuture;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
@@ -57,8 +56,7 @@ public class DebugWindowController {
 
     public void reconnectToPeer(DebugWindow.DebugPeer peer) {
         if (peer != null) {
-            CompletableFuture.runAsync(
-                    () -> IceAdapter.getGameSession().reconnectToPeer(peer.getId()), Debug.executor());
+            CompletableFuture.runAsync(() -> Debug.control().reconnectToPeer((int) peer.getId()), Debug.executor());
         }
     }
 

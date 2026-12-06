@@ -36,6 +36,10 @@ public class GameSession {
     @Getter
     private final Map<Integer, Peer> peers = new ConcurrentHashMap<>();
 
+    // Set when the session ends: the game disconnected or a new session replaced this one
+    @Getter
+    private volatile boolean closed = false;
+
     @Getter
     @Setter
     private volatile boolean gameEnded = false;
@@ -98,6 +102,7 @@ public class GameSession {
      * Stops the connection to all peers and all ice agents
      */
     public void close() {
+        closed = true;
         log.info("Closing gameSession");
         peers.values().forEach(Peer::close);
         peers.clear();

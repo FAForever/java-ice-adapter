@@ -5,7 +5,6 @@ import static com.faforever.iceadapter.ice.IceState.*;
 import com.faforever.iceadapter.AdapterObserver;
 import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.ClientEvents;
-import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.util.AdapterExecutor;
 import com.faforever.iceadapter.util.SerialExecutor;
 import java.io.IOException;
@@ -544,7 +543,7 @@ public class PeerIceModule {
         byte[] data = new byte
                 [65536]; // 64KiB = UDP MTU, in practice due to ethernet frames being <= 1500 B, this is often not used
         DatagramPacket packet = new DatagramPacket(data, data.length);
-        while (!Thread.currentThread().isInterrupted() && IceAdapter.getGameSession() == peer.getGameSession()) {
+        while (!Thread.currentThread().isInterrupted() && !peer.getGameSession().isClosed()) {
             try {
                 packet.setLength(data.length);
                 localComponent.getComponentSocket().receive(packet);
