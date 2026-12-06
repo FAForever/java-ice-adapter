@@ -5,7 +5,6 @@ import com.faforever.iceadapter.AdapterObserver;
 import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.IceAdapter;
 import com.faforever.iceadapter.gpgnet.GameState;
-import com.faforever.iceadapter.ice.Peer;
 import com.faforever.iceadapter.ice.PeerSnapshot;
 import com.faforever.iceadapter.rpc.JsonRpcConnection;
 import java.io.IOException;
@@ -129,8 +128,7 @@ public class DebugWindow extends Application implements AdapterObserver {
         runOnUIThread(() -> {
             synchronized (peers) {
                 peers.clear();
-                for (Peer peer : IceAdapter.getGameSession().getPeers().values()) {
-                    PeerSnapshot snapshot = peer.snapshot();
+                for (PeerSnapshot snapshot : Debug.control().peerSnapshots()) {
                     DebugPeer p = new DebugPeer(snapshot);
                     p.stateChangedUpdate(snapshot);
                     p.connectivityUpdate(snapshot);

@@ -1,12 +1,12 @@
 package com.faforever.iceadapter.debug;
 
 import com.faforever.iceadapter.AdapterConfig;
+import com.faforever.iceadapter.AdapterControl;
 import com.faforever.iceadapter.AdapterObserver;
 import com.faforever.iceadapter.AdapterObservers;
 import com.faforever.iceadapter.util.AdapterExecutor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.IntConsumer;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -19,18 +19,18 @@ public class Debug {
      */
     private static volatile AdapterConfig config;
 
-    /** Stops the adapter with the given exit status, for the windows' kill buttons. */
-    private static volatile IntConsumer shutdown = status -> {};
+    /** What the windows may ask of the adapter: its peers, a reconnect, stopping it. */
+    private static volatile AdapterControl control;
 
     /** Runs the windows' background tasks. */
     private static volatile AdapterExecutor executor;
 
     private static TelemetryDebugger telemetryDebugger;
 
-    public static void init(AdapterConfig config, AdapterExecutor executor, IntConsumer shutdown) {
+    public static void init(AdapterConfig config, AdapterExecutor executor, AdapterControl control) {
         Debug.config = config;
         Debug.executor = executor;
-        Debug.shutdown = shutdown;
+        Debug.control = control;
         telemetryDebugger =
                 new TelemetryDebugger(config.telemetryServer(), config.gameId(), config.id(), config.login());
         AdapterObservers.register(new AdapterObserver() {
@@ -106,7 +106,12 @@ public class Debug {
 
     /** Stops the adapter, as asked for in one of the windows. */
     public static void stopAdapter(int status) {
-        shutdown.accept(status);
+        control.stop(status);
+    }
+
+    /** What the windows may ask of the adapter. */
+    static AdapterControl control() {
+        return control;
     }
 
     public static AdapterConfig config() {
