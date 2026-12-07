@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.ice4j.ice.AgentConfig;
 import org.ice4j.ice.harvest.HarvestConfig;
@@ -83,8 +84,14 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         timed("telemetry", () -> Debug.init(config, executor, this));
 
         timed("GPGNet server", () -> gpgNetServer.init(config, rpcService, executor, this));
-        timed("RPC server", () -> rpcService.init(config, gpgNetServer, iceServers, this));
-        log.info("Ready for the FAF client, the process started {} ms ago", ProcessUptime.millis());
+        boolean rpcOpen = timed("RPC server", () -> rpcService.init(config, gpgNetServer, iceServers, this));
+        if (rpcOpen) {
+            log.info("Ready for the FAF client, the process started {} ms ago", ProcessUptime.millis());
+        } else {
+            log.error(
+                    "The FAF client cannot connect: the RPC server did not open. The process started {} ms ago",
+                    ProcessUptime.millis());
+        }
 
         AdapterObservers.all().startupComplete();
 
@@ -93,9 +100,17 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
 
     /** Runs one step of the startup and logs how long it took, to tell from a log where a slow start lost its time. */
     private static void timed(String step, Runnable action) {
+        timed(step, () -> {
+            action.run();
+            return null;
+        });
+    }
+
+    private static <T> T timed(String step, Supplier<T> action) {
         long start = System.nanoTime();
-        action.run();
+        T result = action.get();
         log.info("Startup: {} took {} ms", step, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+        return result;
     }
 
     @Override

@@ -23,6 +23,13 @@ public class TrayIcon {
     private static volatile java.awt.TrayIcon trayIcon;
     private static volatile boolean closed;
 
+    /**
+     * Serializes adding and removing the icon. {@link SystemTray#add} registers the icon before it creates the native
+     * one, and a {@link SystemTray#remove} in between drops the registration while nothing native exists yet: the
+     * icon then appears anyway and nothing removes it.
+     */
+    private static final Object ADD_REMOVE_LOCK = new Object();
+
     /** Opens the windows when the icon is clicked. */
     private static volatile Executor executor;
 
@@ -71,19 +78,17 @@ public class TrayIcon {
             public void mouseExited(MouseEvent mouseEvent) {}
         });
 
-        // The adapter creates the icon after its servers, so the client may already have stopped it
-        if (closed) {
-            return;
-        }
-        try {
-            SystemTray.getSystemTray().add(trayIcon);
-        } catch (AWTException e) {
-            log.error("Tray icon could not be added", e);
-        }
-        if (closed) {
-            // close() ran while the icon was added, and may have missed it
-            SystemTray.getSystemTray().remove(trayIcon);
-            return;
+        synchronized (ADD_REMOVE_LOCK) {
+            // The adapter creates the icon after its servers, so the client may already have stopped it
+            if (closed) {
+                return;
+            }
+            try {
+                SystemTray.getSystemTray().add(trayIcon);
+            } catch (AWTException e) {
+                log.error("Tray icon could not be added", e);
+                return;
+            }
         }
 
         AdapterObservers.register(new AdapterObserver() {
@@ -105,12 +110,16 @@ public class TrayIcon {
         });
     }
 
+    /** Removes the icon; one that is being added right now is removed once it is there. */
     public static void close() {
+        // Before the lock, so that a creation still waiting for it does not add the icon at all
         closed = true;
-        java.awt.TrayIcon icon = trayIcon;
-        // getSystemTray() throws where there is no tray, and the adapter would then not stop
-        if (icon != null && isTrayIconSupported()) {
-            SystemTray.getSystemTray().remove(icon);
+        synchronized (ADD_REMOVE_LOCK) {
+            java.awt.TrayIcon icon = trayIcon;
+            // getSystemTray() throws where there is no tray, and the adapter would then not stop
+            if (icon != null && isTrayIconSupported()) {
+                SystemTray.getSystemTray().remove(icon);
+            }
         }
     }
 

@@ -40,7 +40,8 @@ public class RPCService implements ClientEvents, AutoCloseable {
     private ServerSocket serverSocket;
     private long openedNanos;
 
-    public void init(
+    /** Opens the server for the client; false if the port could not be opened, so no client can ever connect. */
+    public boolean init(
             AdapterConfig config,
             GameConnection gameConnection,
             IceServerRegistry iceServers,
@@ -55,7 +56,7 @@ public class RPCService implements ClientEvents, AutoCloseable {
             log.error("Could not open the RPC server on port {}", port, e);
             // Notifications then fail fast instead of waiting for a client that cannot connect.
             client.completeExceptionally(e);
-            return;
+            return false;
         }
         openedNanos = System.nanoTime();
         AdapterObservers.all().rpcStarted(client.thenApply(connection -> String.valueOf(connection.remoteAddress())));
@@ -64,6 +65,7 @@ public class RPCService implements ClientEvents, AutoCloseable {
         Thread.ofPlatform()
                 .name("json-rpc-accept")
                 .start(() -> acceptClient(rpcHandler, () -> onClientLost(gameConnection, callbacks)));
+        return true;
     }
 
     /** Waits for the client and serves it. Only one client is ever served: when it goes, the adapter goes. */
