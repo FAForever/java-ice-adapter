@@ -103,11 +103,11 @@ public class RPCService implements ClientEvents, AutoCloseable {
         GameState gameState = gameConnection.getGameState().orElse(null);
         if (gameState == GameState.LAUNCHING) {
             // The connection drops the notifications from here on.
-            log.warn("Lost connection to the RPC client. GameState: LAUNCHING, NOT STOPPING!");
+            log.warn("Lost the connection to the FAF client while the game runs, so the adapter keeps running");
             AdapterObservers.all().clientLostWhileGameLaunches();
         } else {
             log.info(
-                    "Lost connection to the RPC client. GameState: {}, Stopping adapter...",
+                    "Lost the connection to the FAF client (game state {}), stopping the adapter",
                     gameState == null ? "none" : gameState.getName());
             callbacks.close();
         }

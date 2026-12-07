@@ -15,6 +15,7 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.locks.Lock;
@@ -23,9 +24,15 @@ import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.event.Level;
 
 @Slf4j
 public class GPGNetServer implements GameConnection, AutoCloseable {
+    // What the game sends while the players set up the lobby: around a thousand lines a game, none of them about
+    // connections, so at TRACE
+    private static final Set<String> LOBBY_SETUP_COMMANDS =
+            Set.of("GameOption", "PlayerOption", "AIOption", "ClearSlot", "GameMods");
+
     private final Lock lockSocket = new ReentrantLock();
 
     private AdapterConfig config;
@@ -88,7 +95,7 @@ public class GPGNetServer implements GameConnection, AutoCloseable {
             try {
                 gpgnetOut = new FaDataOutputStream(socket.getOutputStream());
             } catch (IOException e) {
-                log.error("Could not create GPGNet output steam to FA", e);
+                log.error("Could not open the GPGNet output stream to the game", e);
             }
             listenerThread = Thread.ofVirtual().unstarted(this::listenerThread);
         }
@@ -133,10 +140,11 @@ public class GPGNetServer implements GameConnection, AutoCloseable {
                 }
             }
 
-            log.info(
-                    "Received GPGNet message: {} {}",
-                    command,
-                    args.stream().map(Object::toString).collect(Collectors.joining(" ")));
+            log.atLevel(LOBBY_SETUP_COMMANDS.contains(command) ? Level.TRACE : Level.INFO)
+                    .log(
+                            "Received GPGNet message: {} {}",
+                            command,
+                            args.stream().map(Object::toString).collect(Collectors.joining(" ")));
             clientEvents.onGpgNetMessageReceived(command, args);
         }
 
@@ -183,7 +191,7 @@ public class GPGNetServer implements GameConnection, AutoCloseable {
                 log.error("Unexpected error while processing a GPGNet message from FA, dropping the connection", e);
                 GPGNetServer.this.onGpgnetConnectionLost(this);
             }
-            log.debug("No longer listening for GPGPNET from FA");
+            log.debug("No longer listening for GPGNet messages from the game");
         }
 
         public void close() {
@@ -255,7 +263,11 @@ public class GPGNetServer implements GameConnection, AutoCloseable {
                     client.start();
                 });
             } catch (SocketException e) {
-                log.error("Game thread socket crashed", e);
+                if (serverSocket.isClosed()) {
+                    log.debug("No longer listening for the game: the server is closed");
+                } else {
+                    log.error("Stopped listening for the game", e);
+                }
                 // TODO: Clarify
                 // If we return here, why do we have the code in a while loop?
                 // We could also not return and try to reconnect?

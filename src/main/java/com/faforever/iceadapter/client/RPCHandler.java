@@ -112,10 +112,10 @@ public class RPCHandler {
             return;
         }
         // CandidatesMessage.toString leaves out the password and the addresses
-        log.info("IceMsg received {}", message);
+        log.info("Received {}", message);
 
         if (!callbacks.onIceMsg((int) remotePlayerId, message)) {
-            log.error("ICE MESSAGE IGNORED for id: {}", remotePlayerId);
+            log.warn("Ignored the ICE message from {}: there is no connection to that player", remotePlayerId);
         }
     }
 
@@ -170,7 +170,7 @@ public class RPCHandler {
     }
 
     public void quit() {
-        log.warn("Close requested, stopping...");
+        log.info("The FAF client asked the adapter to quit");
         callbacks.close();
     }
 }
