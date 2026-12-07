@@ -2,15 +2,15 @@ package com.faforever.iceadapter.peer;
 
 import com.faforever.iceadapter.config.AdapterConfig;
 import com.faforever.iceadapter.model.PeerSnapshot;
+import com.faforever.iceadapter.util.ContextLogger;
 import java.util.concurrent.CompletableFuture;
+import lombok.AccessLevel;
 import lombok.Getter;
-import lombok.extern.slf4j.Slf4j;
 
 /**
  * Represents a peer in the current game session which we are connected to
  */
 @Getter
-@Slf4j
 public class Peer {
     private final GameSession gameSession;
     private final AdapterConfig config;
@@ -26,11 +26,15 @@ public class Peer {
     private final GameDataBridge gameData; // Socket on which we are listening for FA / sending data to FA
     private final PeerTrafficStats traffic;
 
+    @Getter(AccessLevel.NONE)
+    private final ContextLogger log;
+
     public Peer(GameSession gameSession, int remoteId, String remoteLogin, boolean localOffer, int preferredPort) {
         this.gameSession = gameSession;
         this.config = gameSession.getConfig();
         this.remoteId = remoteId;
         this.remoteLogin = remoteLogin;
+        this.log = ContextLogger.forPeer(Peer.class, getPeerIdentifier());
         this.localOffer = localOffer;
         this.preferredPort = preferredPort;
         this.ice = new PeerIceModule(
@@ -41,8 +45,7 @@ public class Peer {
                 gameSession.getExecutor());
         this.traffic = new PeerTrafficStats(getPeerIdentifier());
 
-        log.debug(
-                "Peer created: {}, localOffer: {}, preferredPort: {}", getPeerIdentifier(), localOffer, preferredPort);
+        log.debug("Peer created, localOffer: {}, preferredPort: {}", localOffer, preferredPort);
 
         gameData = new GameDataBridge(getPeerIdentifier(), preferredPort, config.lobbyPort(), traffic);
 
@@ -74,7 +77,7 @@ public class Peer {
             return;
         }
 
-        log.info("Closing peer for player {}", getPeerIdentifier());
+        log.info("Closing the connection");
 
         closing = true;
         gameData.close();
@@ -83,10 +86,12 @@ public class Peer {
         ice.close();
     }
 
-    /**
-     * @return %username%(%id%)
-     */
+    /** The remote player as the logs name it: {@code login(id)}. */
     public String getPeerIdentifier() {
-        return "%s(%d)".formatted(this.remoteLogin, this.remoteId);
+        return identifier(remoteLogin, remoteId);
+    }
+
+    static String identifier(String login, int id) {
+        return "%s(%d)".formatted(login, id);
     }
 }

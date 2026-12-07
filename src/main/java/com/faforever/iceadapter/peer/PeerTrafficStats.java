@@ -1,17 +1,16 @@
 package com.faforever.iceadapter.peer;
 
+import com.faforever.iceadapter.util.ContextLogger;
 import java.util.concurrent.atomic.AtomicLong;
-import lombok.extern.slf4j.Slf4j;
 
 /**
  * Counts one peer's game datagrams at each hop between the two games: read from the local game, sent via ICE,
  * received via ICE, written to the local game. It logs the first datagram at each hop and the totals when the peer
  * closes, so a log shows where traffic stops without a line per datagram.
  */
-@Slf4j
 final class PeerTrafficStats {
 
-    private final String peer;
+    private final ContextLogger log;
 
     private final AtomicLong fromGame = new AtomicLong();
     private final AtomicLong sentViaIce = new AtomicLong();
@@ -25,12 +24,12 @@ final class PeerTrafficStats {
     private volatile boolean receivedSinceConnected;
 
     PeerTrafficStats(String peer) {
-        this.peer = peer;
+        this.log = ContextLogger.forPeer(PeerTrafficStats.class, peer);
     }
 
     void readFromGame(int port) {
         if (fromGame.incrementAndGet() == 1) {
-            log.info("{}: first datagram from the game, on port {}", peer, port);
+            log.info("First datagram from the game, on port {}", port);
         }
     }
 
@@ -47,7 +46,7 @@ final class PeerTrafficStats {
         sentViaIce.incrementAndGet();
         if (!sentSinceConnected) {
             sentSinceConnected = true;
-            log.info("{}: first game datagram sent via ICE on this connection", peer);
+            log.info("First game datagram sent via ICE on this connection");
         }
     }
 
@@ -55,13 +54,13 @@ final class PeerTrafficStats {
         receivedViaIce.incrementAndGet();
         if (!receivedSinceConnected) {
             receivedSinceConnected = true;
-            log.info("{}: first game datagram received via ICE on this connection", peer);
+            log.info("First game datagram received via ICE on this connection");
         }
     }
 
     void writtenToGame(int lobbyPort) {
         if (toGame.incrementAndGet() == 1) {
-            log.info("{}: first datagram written to the game's lobby port {}", peer, lobbyPort);
+            log.info("First datagram written to the game's lobby port {}", lobbyPort);
         }
     }
 
@@ -71,9 +70,8 @@ final class PeerTrafficStats {
 
     void logTotals() {
         log.info(
-                "{}: game datagrams from game {}, sent via ICE {}, dropped before ICE connected {},"
+                "Game datagrams from game {}, sent via ICE {}, dropped before ICE connected {},"
                         + " received via ICE {}, written to game {}, failed to write to game {}",
-                peer,
                 fromGame.get(),
                 sentViaIce.get(),
                 droppedNotConnected.get(),

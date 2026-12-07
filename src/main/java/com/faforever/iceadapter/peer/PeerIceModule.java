@@ -15,6 +15,7 @@ import com.faforever.iceadapter.port.AdapterObserver;
 import com.faforever.iceadapter.port.AdapterObservers;
 import com.faforever.iceadapter.port.ClientEvents;
 import com.faforever.iceadapter.util.AdapterExecutor;
+import com.faforever.iceadapter.util.ContextLogger;
 import com.faforever.iceadapter.util.LogAddresses;
 import com.faforever.iceadapter.util.SerialExecutor;
 import java.io.IOException;
@@ -25,17 +26,19 @@ import java.util.List;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
 import lombok.Getter;
-import lombok.extern.slf4j.Slf4j;
 import org.ice4j.TransportAddress;
 import org.ice4j.ice.*;
 import org.ice4j.socket.IceSocketWrapper;
 
 @Getter
-@Slf4j
 public class PeerIceModule {
     private static final Duration CONNECTIVITY_TIMEOUT = Duration.ofSeconds(15);
     private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(5);
+
+    @Getter(AccessLevel.NONE)
+    private final ContextLogger log;
 
     private final Peer peer;
     private final ClientEvents clientEvents;
@@ -79,6 +82,7 @@ public class PeerIceModule {
             IceServerRegistry iceServers,
             AdapterExecutor executor) {
         this.peer = peer;
+        this.log = ContextLogger.forPeer(PeerIceModule.class, peer.getPeerIdentifier());
         this.clientEvents = clientEvents;
         this.candidatePolicy = candidatePolicy;
         this.iceServers = iceServers;
@@ -143,20 +147,17 @@ public class PeerIceModule {
      */
     private void startNewAttempt(CandidatesMessage offer) {
         if (peer.isClosing()) {
-            log.warn("{} Peer not connected anymore, aborting reinitiation of ICE", getLogPrefix());
+            log.warn("Peer not connected anymore, aborting reinitiation of ICE");
             return;
         }
 
         if (iceState != NEW && iceState != DISCONNECTED) {
-            log.warn(
-                    "{} ICE already in progress, aborting re initiation. current state: {}",
-                    getLogPrefix(),
-                    iceState.getMessage());
+            log.warn("ICE already in progress, aborting re initiation. current state: {}", iceState.getMessage());
             return;
         }
 
         setState(GATHERING);
-        log.info("{} Initiating ICE for peer", getLogPrefix());
+        log.info("Initiating ICE for peer");
 
         startAttempt();
         gatherCandidates(attempt, offer);
@@ -170,14 +171,14 @@ public class PeerIceModule {
             attempt.close();
         }
 
-        attempt = new IceAttempt(peer.isLocalOffer(), getLogPrefix());
+        attempt = new IceAttempt(peer.isLocalOffer(), peer.getPeerIdentifier());
     }
 
     /**
      * Gathers all local candidates on the executor, then sends them from the state executor
      */
     private void gatherCandidates(IceAttempt current, CandidatesMessage offer) {
-        log.info("{} Gathering ice candidates", getLogPrefix());
+        log.info("Gathering ice candidates");
 
         // One snapshot for STUN and TURN, even if the client sets new servers meanwhile
         List<IceServer> allIceServers = iceServers.get();
@@ -201,9 +202,9 @@ public class PeerIceModule {
                     error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
             if (cause instanceof CancellationException) {
                 // was cancelled due to timeout
-                log.error("{} Gathering candidates timed out", getLogPrefix(), cause);
+                log.error("Gathering candidates timed out", cause);
             } else {
-                log.error("{} Error while creating stream component/gathering candidates", getLogPrefix(), cause);
+                log.error("Error while creating stream component/gathering candidates", cause);
             }
             handleConnectionLost();
             return;
@@ -214,8 +215,7 @@ public class PeerIceModule {
         CandidatesMessage localCandidatesMessage =
                 current.localCandidates(peer.getConfig().id(), peer.getRemoteId(), candidatePolicy);
         log.debug(
-                "{} Sending own candidates to {}, offered candidates: {}",
-                getLogPrefix(),
+                "Sending own candidates to {}, offered candidates: {}",
                 peer.getRemoteId(),
                 localCandidatesMessage.candidates().stream()
                         .map(it -> it.type().toString() + "(" + it.protocol() + ")")
@@ -237,17 +237,13 @@ public class PeerIceModule {
 
     private void onAnswerTimeout(AnswerWait.Offer offer) {
         if (peer.isClosing()) {
-            log.warn(
-                    "{} Peer {} not connected anymore, aborting reinitiation of ICE",
-                    getLogPrefix(),
-                    peer.getRemoteId());
+            log.warn("Peer {} not connected anymore, aborting reinitiation of ICE", peer.getRemoteId());
             return;
         }
         if (iceState == AWAITING_CANDIDATES && answerWait.isLatest(offer)) {
             long nextTimeoutMillis = answerWait.expired();
             log.warn(
-                    "{} No answer to our offer within {} ms, offering again; the next wait is {} ms",
-                    getLogPrefix(),
+                    "No answer to our offer within {} ms, offering again; the next wait is {} ms",
                     offer.timeoutMillis(),
                     nextTimeoutMillis);
             handleConnectionLost();
@@ -288,7 +284,7 @@ public class PeerIceModule {
      */
     public void onIceMessageReceived(CandidatesMessage remoteCandidatesMessage) {
         if (peer.isClosing()) {
-            log.warn("{} Peer not connected anymore, discarding ice message", getLogPrefix());
+            log.warn("Peer not connected anymore, discarding ice message");
             return;
         }
 
@@ -297,18 +293,14 @@ public class PeerIceModule {
 
     private void handleCandidates(CandidatesMessage remoteCandidatesMessage) {
         log.debug(
-                "{} Got IceMsg for peer, offered candidates: {}",
-                getLogPrefix(),
+                "Got IceMsg for peer, offered candidates: {}",
                 remoteCandidatesMessage.candidates().stream()
                         .map(it -> it.type().toString() + "(" + it.protocol() + ")")
                         .collect(Collectors.joining(", ")));
 
         if (peer.isLocalOffer()) {
             if (iceState != AWAITING_CANDIDATES) {
-                log.warn(
-                        "{} Received candidates unexpectedly, current state: {}",
-                        getLogPrefix(),
-                        iceState.getMessage());
+                log.warn("Received candidates unexpectedly, current state: {}", iceState.getMessage());
                 return;
             }
             answerWait.answerReceived();
@@ -319,7 +311,7 @@ public class PeerIceModule {
         } else {
             // Check if we are already processing an ICE offer and if so stop it
             if (iceState != NEW && iceState != DISCONNECTED) {
-                log.info("{} Received new candidates/offer, stopping...", getLogPrefix());
+                log.info("Received new candidates/offer, stopping...");
                 handleConnectionLost();
             }
 
@@ -332,12 +324,12 @@ public class PeerIceModule {
      * Runs the connectivity checks on the executor, candidates have been exchanged
      */
     private void startConnecting(IceAttempt current) {
-        log.debug("{} Starting ICE for peer {}", getLogPrefix(), peer.getRemoteId());
+        log.debug("Starting ICE for peer {}", peer.getRemoteId());
         CompletableFuture.supplyAsync(() -> current.connect(CONNECTIVITY_TIMEOUT), executor)
                 .whenCompleteAsync(
                         (outcome, error) -> {
                             if (error != null) {
-                                log.error("{} Error while waiting for ICE", getLogPrefix(), error);
+                                log.error("Error while waiting for ICE", error);
                                 return;
                             }
                             onConnectOutcome(current, outcome);
@@ -348,7 +340,7 @@ public class PeerIceModule {
 
     /** Logs a failure that would otherwise stay inside a stage nobody reads. */
     private <T> T logFailure(String message, Throwable failure) {
-        log.error("{} {}", getLogPrefix(), message, failure);
+        log.error("{}", message, failure);
         return null;
     }
 
@@ -364,7 +356,7 @@ public class PeerIceModule {
                 return;
             }
             case TIMED_OUT -> {
-                log.error("{} ABORTING ICE DUE TO TIMEOUT", getLogPrefix());
+                log.error("ABORTING ICE DUE TO TIMEOUT");
                 handleConnectionLost();
                 return;
             }
@@ -375,8 +367,7 @@ public class PeerIceModule {
 
         CandidatePair selectedPair = current.selectedPair();
         log.debug(
-                "{} ICE terminated, connected, selected candidate pair: {} <-> {}",
-                getLogPrefix(),
+                "ICE terminated, connected, selected candidate pair: {} <-> {}",
                 selectedPair.getLocalCandidate().getType().toString(),
                 selectedPair.getRemoteCandidate().getType().toString());
 
@@ -394,7 +385,7 @@ public class PeerIceModule {
 
         if (selectedPair.getLocalCandidate().getType() == CandidateType.RELAYED_CANDIDATE) {
             turnRefreshModule = new PeerTurnRefreshModule(
-                    peer.getRemoteLogin(), (RelayedCandidate) selectedPair.getLocalCandidate());
+                    peer.getPeerIdentifier(), (RelayedCandidate) selectedPair.getLocalCandidate());
         }
 
         if (peer.isLocalOffer()) {
@@ -402,8 +393,7 @@ public class PeerIceModule {
             answerWait
                     .connected()
                     .ifPresent(answerMillis -> log.info(
-                            "{} The answer took {} ms; the next offer waits {} ms",
-                            getLogPrefix(),
+                            "The answer took {} ms; the next offer waits {} ms",
                             answerMillis,
                             answerWait.nextTimeoutMillis()));
         }
@@ -432,25 +422,25 @@ public class PeerIceModule {
 
     private void handleConnectionLost() {
         if (iceState == DISCONNECTED) {
-            log.warn("{} Lost connection, albeit already in ice state disconnected", getLogPrefix());
+            log.warn("Lost connection, albeit already in ice state disconnected");
             return; // TODO: will this kill the life cycle?
         }
 
         IceState previousState = getIceState();
 
         if (connected) {
-            log.warn("{} ICE connection has been lost for peer", getLogPrefix());
+            log.warn("ICE connection has been lost for peer");
         }
 
         tearDown();
 
         if (peer.isClosing()) {
-            log.warn("{} Peer not connected anymore, aborting onConnectionLost of ICE", getLogPrefix());
+            log.warn("Peer not connected anymore, aborting onConnectionLost of ICE");
             return;
         }
 
         if (peer.getGameSession().isGameEnded()) {
-            log.warn("{} GAME ENDED, ABORTING onConnectionLost of ICE for peer ", getLogPrefix());
+            log.warn("GAME ENDED, ABORTING onConnectionLost of ICE for peer ");
             return;
         }
 
@@ -498,10 +488,7 @@ public class PeerIceModule {
         };
         TransportAddress target = selected.getRemoteCandidate().getTransportAddress();
         if (socket == null) {
-            log.warn(
-                    "{} No socket for local candidate {}, sending through the component socket",
-                    getLogPrefix(),
-                    base.getType());
+            log.warn("No socket for local candidate {}, sending through the component socket", base.getType());
             dataPath = new DataPath(current, null, null);
             return;
         }
@@ -510,14 +497,12 @@ public class PeerIceModule {
         Object componentLocal = current.component().getComponentSocket().getLocalSocketAddress();
         if (componentLocal != null && !componentLocal.equals(socket.getLocalSocketAddress())) {
             log.warn(
-                    "{} ice4j's component socket would have sent from {}, not from the selected pair's {}",
-                    getLogPrefix(),
+                    "ice4j's component socket would have sent from {}, not from the selected pair's {}",
                     componentLocal instanceof SocketAddress address ? LogAddresses.of(address) : componentLocal,
                     LogAddresses.of(socket.getLocalSocketAddress()));
         }
         log.info(
-                "{} Sending game data from {} to {}",
-                getLogPrefix(),
+                "Sending game data from {} to {}",
                 LogAddresses.of(socket.getLocalSocketAddress()),
                 LogAddresses.of(target));
         dataPath = new DataPath(current, socket, target);
@@ -540,7 +525,7 @@ public class PeerIceModule {
                     path.attempt().component().getComponentSocket().send(new DatagramPacket(data, offset, length));
                 }
             } catch (IOException e) {
-                log.warn("{} Failed to send data via ICE", getLogPrefix(), e);
+                log.warn("Failed to send data via ICE", e);
                 onConnectionLost(path.attempt());
             } catch (NullPointerException e) {
                 log.error("Component is null", e);
@@ -552,7 +537,7 @@ public class PeerIceModule {
      * Listens for data incoming via ice socket
      */
     private void listener(IceAttempt localAttempt) {
-        log.debug("{} Now forwarding data from ICE to FA for peer", getLogPrefix());
+        log.debug("Now forwarding data from ICE to FA for peer");
         Component localComponent = localAttempt.component();
 
         byte[] data = new byte
@@ -588,21 +573,17 @@ public class PeerIceModule {
                         }
                     }
                     case UNKNOWN ->
-                        log.warn(
-                                "{} Received invalid packet, first byte: 0x{}, length: {}",
-                                getLogPrefix(),
-                                data[0],
-                                packet.getLength());
+                        log.warn("Received invalid packet, first byte: 0x{}, length: {}", data[0], packet.getLength());
                 }
 
             } catch (IOException e) { // TODO: nullpointer from localComponent.xxxx????
-                log.warn("{} Error while reading from ICE adapter", getLogPrefix(), e);
+                log.warn("Error while reading from ICE adapter", e);
                 onConnectionLost(localAttempt);
                 return;
             }
         }
 
-        log.debug("{} No longer listening for messages from ICE", getLogPrefix());
+        log.debug("No longer listening for messages from ICE");
     }
 
     /**
@@ -620,11 +601,11 @@ public class PeerIceModule {
             // The adapter is shutting down and runs no more tasks
             tearDown();
         } catch (TimeoutException e) {
-            log.warn("{} Closing ICE took longer than {}, carrying on", getLogPrefix(), CLOSE_TIMEOUT);
+            log.warn("Closing ICE took longer than {}, carrying on", CLOSE_TIMEOUT);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (ExecutionException e) {
-            log.error("{} Error while closing ICE", getLogPrefix(), e.getCause());
+            log.error("Error while closing ICE", e.getCause());
         }
     }
 
@@ -702,11 +683,7 @@ public class PeerIceModule {
         try {
             event.accept(AdapterObservers.all());
         } catch (RuntimeException e) {
-            log.error("{} Error while reporting to the diagnostics", getLogPrefix(), e);
+            log.error("Error while reporting to the diagnostics", e);
         }
-    }
-
-    public String getLogPrefix() {
-        return "ICE %s:".formatted(peer.getPeerIdentifier());
     }
 }

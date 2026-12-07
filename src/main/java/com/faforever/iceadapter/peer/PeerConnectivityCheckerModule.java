@@ -1,16 +1,15 @@
 package com.faforever.iceadapter.peer;
 
+import com.faforever.iceadapter.util.ContextLogger;
 import com.faforever.iceadapter.util.LockUtil;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.Getter;
-import lombok.extern.slf4j.Slf4j;
 
 /**
  * Periodically sends echo requests via the ICE data channel and initiates a reconnect after timeout
  * ONLY THE OFFERING ADAPTER of a connection will send echos and reoffer.
  */
-@Slf4j
 public class PeerConnectivityCheckerModule {
 
     /** What the checker calls on the peer it checks. */
@@ -26,7 +25,7 @@ public class PeerConnectivityCheckerModule {
     }
 
     private final int remoteId;
-    private final String remoteLogin;
+    private final ContextLogger log;
     private final int echoIntervalMs;
     private final int echoTimeoutMs;
     private final Callbacks callbacks;
@@ -49,7 +48,7 @@ public class PeerConnectivityCheckerModule {
     PeerConnectivityCheckerModule(
             int remoteId, String remoteLogin, int echoIntervalMs, int echoTimeoutMs, Callbacks callbacks) {
         this.remoteId = remoteId;
-        this.remoteLogin = remoteLogin;
+        this.log = ContextLogger.forPeer(PeerConnectivityCheckerModule.class, Peer.identifier(remoteLogin, remoteId));
         this.echoIntervalMs = echoIntervalMs;
         this.echoTimeoutMs = echoTimeoutMs;
         this.callbacks = callbacks;
@@ -62,7 +61,7 @@ public class PeerConnectivityCheckerModule {
             }
 
             running = true;
-            log.debug("Starting connectivity checker for peer {}", remoteId);
+            log.debug("Starting the connectivity checker");
 
             averageRTT = 0.0f;
             lastPacketReceived = System.currentTimeMillis();
@@ -131,22 +130,17 @@ public class PeerConnectivityCheckerModule {
             try {
                 Thread.sleep(echoIntervalMs);
             } catch (InterruptedException e) {
-                log.warn(
-                        "{} (sleeping checkerThread) was interrupted",
-                        Thread.currentThread().getName());
+                log.debug("Connectivity checker interrupted");
                 return;
             }
 
             if (System.currentTimeMillis() - lastPacketReceived > echoTimeoutMs) {
-                log.warn(
-                        "Didn't receive any answer to echo requests for the past {}ms from {}, aborting connection",
-                        echoTimeoutMs,
-                        remoteLogin);
+                log.warn("Didn't receive any answer to echo requests for the past {} ms, reconnecting", echoTimeoutMs);
                 callbacks.onEchoTimeout();
                 return;
             }
         }
 
-        log.info("{} stopped gracefully", Thread.currentThread().getName());
+        log.debug("Connectivity checker stopped");
     }
 }

@@ -2,6 +2,7 @@ package com.faforever.iceadapter.ice4j;
 
 import com.faforever.iceadapter.model.CandidatePacket;
 import com.faforever.iceadapter.model.CandidatesMessage;
+import com.faforever.iceadapter.util.ContextLogger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -24,7 +25,7 @@ public class CandidateUtil {
     public static int candidateIDFactory = 0;
 
     public static CandidatesMessage packCandidates(
-            int srcId, int destId, Agent agent, Component component, CandidatePolicy policy, String logContext) {
+            int srcId, int destId, Agent agent, Component component, CandidatePolicy policy, String peer) {
         final List<CandidatePacket> candidatePackets = new ArrayList<>();
         Set<CandidateType> usableTypes = usableTypes(
                 component.getLocalCandidates().stream()
@@ -32,7 +33,8 @@ public class CandidateUtil {
                         .toList(),
                 policy,
                 !policy.isForceRelay(),
-                logContext);
+                peer,
+                "our");
 
         for (LocalCandidate localCandidate : component.getLocalCandidates()) {
             String relAddr = null;
@@ -71,7 +73,7 @@ public class CandidateUtil {
             Component component,
             IceMediaStream mediaStream,
             CandidatePolicy policy,
-            String logContext) {
+            String peer) {
         Set<CandidateType> usableTypes = usableTypes(
                 remoteCandidatesMessage.candidates().stream()
                         .filter(packet -> isUsablePacket(packet, agent))
@@ -79,7 +81,8 @@ public class CandidateUtil {
                         .toList(),
                 policy,
                 !policy.isForceRelay(),
-                logContext);
+                peer,
+                "their");
 
         // Set candidates
         mediaStream.setRemotePassword(remoteCandidatesMessage.password());
@@ -131,10 +134,14 @@ public class CandidateUtil {
      * after a failed attempt the escalation drops host candidates even where they are all a player has. Never falls
      * back for {@code --force-relay}, which the player chose. On the accepting side the fallback goes by what the
      * remote offered: if it has no relay, we accept its direct candidates again, which beats accepting nothing.
-     * {@code logContext} names the peer and side in the warning logged when falling back.
+     * {@code peer} and {@code whose} ("our" or "their") name the candidates in the warning logged when falling back.
      */
     public static Set<CandidateType> usableTypes(
-            Collection<CandidateType> gathered, CandidatePolicy policy, boolean mayFallBack, String logContext) {
+            Collection<CandidateType> gathered,
+            CandidatePolicy policy,
+            boolean mayFallBack,
+            String peer,
+            String whose) {
         Set<CandidateType> all = gathered.isEmpty() ? EnumSet.noneOf(CandidateType.class) : EnumSet.copyOf(gathered);
         Set<CandidateType> allowed = EnumSet.noneOf(CandidateType.class);
         for (CandidateType type : all) {
@@ -143,7 +150,9 @@ public class CandidateUtil {
             }
         }
         if (allowed.isEmpty() && !all.isEmpty() && mayFallBack) {
-            log.warn("{}: the reconnect escalation leaves none of {}; using them all", logContext, all);
+            log.atWarn()
+                    .addKeyValue(ContextLogger.PEER, peer)
+                    .log("The reconnect escalation leaves none of {} candidates {}; using them all", whose, all);
             return all;
         }
         return allowed;
