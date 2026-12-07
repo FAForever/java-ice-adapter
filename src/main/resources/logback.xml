@@ -1,13 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
+  <!-- ice4j logs through java.util.logging, which Main bridges to SLF4J. This passes the levels below on to JUL, so
+       that ice4j does not build the messages that would be dropped here anyway. -->
+  <contextListener class="ch.qos.logback.classic.jul.LevelChangePropagator">
+    <resetJUL>true</resetJUL>
+  </contextListener>
+
   <!-- The FAF client sets LOG_DIR. Without it, as when the adapter is started by hand, the logs go to the temp
        directory, not to a directory named LOG_DIR_IS_UNDEFINED in the working directory. -->
   <variable name="LOG_DIR" value="${LOG_DIR:-${java.io.tmpdir}/faf-ice-adapter}"/>
 
+  <!-- e.g. 2026-12-07 23:12:54.737 INFO  [ice-listener-2] c.f.iceadapter.peer.PeerIceModule peer=bob(2) - Connected
+       The key-values (peer=...) only where the event has some. -->
+  <variable name="PATTERN"
+            value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36}%replace( %kvp{NONE}){'^ $', ''} - %msg%n"/>
+
   <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
-    <!-- By default, encoders are assigned the type ch.qos.logback.classic.encoder.PatternLayoutEncoder -->
     <encoder>
-      <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{5} - %msg%n</pattern>
+      <pattern>${PATTERN}</pattern>
     </encoder>
   </appender>
 
@@ -19,13 +29,18 @@
       <maxHistory>5</maxHistory>
       <cleanHistoryOnStart>true</cleanHistoryOnStart>
     </rollingPolicy>
-
     <encoder>
-      <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level %m \(%logger{36}:%L\)%n</pattern>
+      <pattern>${PATTERN}</pattern>
     </encoder>
   </appender>
 
-  <root level="DEBUG">
+  <logger name="com.faforever.iceadapter" level="DEBUG"/>
+  <!-- Not lower: at INFO, ice4j logs the ICE password and every candidate address, and players post their logs in
+       public bug reports. -->
+  <logger name="org.ice4j" level="WARN"/>
+  <logger name="org.jitsi" level="WARN"/>
+
+  <root level="INFO">
     <appender-ref ref="STDOUT"/>
     <appender-ref ref="FILE"/>
   </root>
