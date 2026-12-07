@@ -8,6 +8,7 @@ import com.faforever.iceadapter.port.AdapterObservers;
 import com.faforever.iceadapter.port.ClientEvents;
 import com.faforever.iceadapter.port.FafRpcCallbacks;
 import com.faforever.iceadapter.port.GameConnection;
+import com.faforever.iceadapter.util.ProcessUptime;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -18,6 +19,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -29,10 +32,16 @@ public class RPCService implements ClientEvents, AutoCloseable {
 
     private static final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
-    private final CompletableFuture<JsonRpcConnection> client = new CompletableFuture<>();
-    private ServerSocket serverSocket;
+    /** Warns after this long without a client: the FAF client itself gives up after about 12 s. */
+    static final int NO_CLIENT_WARNING_SECONDS = 15;
 
-    public void init(
+    private final CompletableFuture<JsonRpcConnection> client = new CompletableFuture<>();
+    private final AtomicBoolean loggedWaitForClient = new AtomicBoolean();
+    private ServerSocket serverSocket;
+    private long openedNanos;
+
+    /** Opens the server for the client; false if the port could not be opened, so no client can ever connect. */
+    public boolean init(
             AdapterConfig config,
             GameConnection gameConnection,
             IceServerRegistry iceServers,
@@ -47,19 +56,26 @@ public class RPCService implements ClientEvents, AutoCloseable {
             log.error("Could not open the RPC server on port {}", port, e);
             // Notifications then fail fast instead of waiting for a client that cannot connect.
             client.completeExceptionally(e);
-            return;
+            return false;
         }
+        openedNanos = System.nanoTime();
         AdapterObservers.all().rpcStarted(client.thenApply(connection -> String.valueOf(connection.remoteAddress())));
+        CompletableFuture.delayedExecutor(NO_CLIENT_WARNING_SECONDS, TimeUnit.SECONDS)
+                .execute(() -> warnIfNoClient(port));
         Thread.ofPlatform()
                 .name("json-rpc-accept")
                 .start(() -> acceptClient(rpcHandler, () -> onClientLost(gameConnection, callbacks)));
+        return true;
     }
 
     /** Waits for the client and serves it. Only one client is ever served: when it goes, the adapter goes. */
     private void acceptClient(RPCHandler rpcHandler, Runnable onClientLost) {
         try (ServerSocket server = serverSocket) {
             Socket socket = server.accept();
-            log.info("RPC client connected from {}", socket.getRemoteSocketAddress());
+            log.info(
+                    "RPC client connected from {}, {} ms after the RPC server opened",
+                    socket.getRemoteSocketAddress(),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - openedNanos));
             JsonRpcConnection connection =
                     new JsonRpcConnection(socket, objectMapper, rpcHandler::handle, onClientLost);
             connection.start();
@@ -69,6 +85,17 @@ public class RPCService implements ClientEvents, AutoCloseable {
                 log.error("RPC server failed while waiting for the client", e);
             }
             client.completeExceptionally(e);
+        }
+    }
+
+    private void warnIfNoClient(int port) {
+        if (!client.isDone()) {
+            log.warn(
+                    "No RPC client has connected to port {} in the {} s since the server opened. The FAF client may"
+                            + " have given up before it opened; the process started {} ms ago",
+                    port,
+                    NO_CLIENT_WARNING_SECONDS,
+                    ProcessUptime.millis());
         }
     }
 
@@ -122,6 +149,12 @@ public class RPCService implements ClientEvents, AutoCloseable {
 
     /** Sends a notification to the client, waiting for it to connect first; dropped once it is gone. */
     private void notifyClient(String method, List<?> params) {
+        if (!client.isDone() && loggedWaitForClient.compareAndSet(false, true)) {
+            log.warn(
+                    "{} waits for the RPC client to connect, and so do the messages after it. The game and the client"
+                            + " cannot talk until it does",
+                    method);
+        }
         try {
             client.get().notify(method, params);
         } catch (InterruptedException e) {

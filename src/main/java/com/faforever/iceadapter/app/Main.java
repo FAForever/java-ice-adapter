@@ -4,6 +4,7 @@ import com.faforever.iceadapter.config.AdapterConfig;
 import com.faforever.iceadapter.config.IceOptions;
 import com.faforever.iceadapter.model.Version;
 import com.faforever.iceadapter.util.NoFreePortException;
+import com.faforever.iceadapter.util.ProcessUptime;
 import java.util.concurrent.Callable;
 import lombok.extern.slf4j.Slf4j;
 import picocli.CommandLine;
@@ -28,6 +29,17 @@ public class Main implements Callable<Integer> {
     @Override
     public Integer call() {
         log.info("Version: {}", Version.get());
+        Runtime runtime = Runtime.getRuntime();
+        log.info(
+                "Java {} ({}) on {} {} ({}), {} CPUs, max heap {} MiB; the process started {} ms ago",
+                Runtime.version(),
+                System.getProperty("java.vendor"),
+                System.getProperty("os.name"),
+                System.getProperty("os.version"),
+                System.getProperty("os.arch"),
+                runtime.availableProcessors(),
+                runtime.maxMemory() / (1024 * 1024),
+                ProcessUptime.millis());
         AdapterConfig config;
         try {
             config = AdapterConfig.from(iceOptions);
