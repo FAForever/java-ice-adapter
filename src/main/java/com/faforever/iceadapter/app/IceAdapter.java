@@ -19,6 +19,7 @@ import com.faforever.iceadapter.port.GameConnectionListener;
 import com.faforever.iceadapter.util.AdapterExecutor;
 import com.faforever.iceadapter.util.LockUtil;
 import com.faforever.iceadapter.util.NetworkAdapters;
+import com.faforever.iceadapter.util.ProcessUptime;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.Lock;
@@ -70,17 +71,31 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
                 HarvestConfig.config.getBlockedInterfaces());
     }
 
+    /**
+     * Opens the servers before the tray icon: the FAF client stops trying to connect after about 12 s, and creating
+     * the tray icon took up to 6 s on a slow machine. The client then started the game without an adapter it could
+     * talk to, and the game hung in the lobby.
+     */
     public void start() {
-        configureIce4j();
+        timed("ice4j configuration", this::configureIce4j);
 
-        Debug.init(config, executor, this);
+        // Before the servers: telemetry registers here, and must see them start
+        timed("telemetry", () -> Debug.init(config, executor, this));
 
-        TrayIcon.create(executor);
-
-        gpgNetServer.init(config, rpcService, executor, this);
-        rpcService.init(config, gpgNetServer, iceServers, this);
+        timed("GPGNet server", () -> gpgNetServer.init(config, rpcService, executor, this));
+        timed("RPC server", () -> rpcService.init(config, gpgNetServer, iceServers, this));
+        log.info("Ready for the FAF client, the process started {} ms ago", ProcessUptime.millis());
 
         AdapterObservers.all().startupComplete();
+
+        timed("tray icon", () -> TrayIcon.create(executor));
+    }
+
+    /** Runs one step of the startup and logs how long it took, to tell from a log where a slow start lost its time. */
+    private static void timed(String step, Runnable action) {
+        long start = System.nanoTime();
+        action.run();
+        log.info("Startup: {} took {} ms", step, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
     }
 
     @Override

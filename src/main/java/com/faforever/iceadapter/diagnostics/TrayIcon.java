@@ -21,6 +21,7 @@ public class TrayIcon {
 
     public static final String FAF_LOGO_FILE = "faf-logo.png";
     private static volatile java.awt.TrayIcon trayIcon;
+    private static volatile boolean closed;
 
     /** Opens the windows when the icon is clicked. */
     private static volatile Executor executor;
@@ -70,10 +71,19 @@ public class TrayIcon {
             public void mouseExited(MouseEvent mouseEvent) {}
         });
 
+        // The adapter creates the icon after its servers, so the client may already have stopped it
+        if (closed) {
+            return;
+        }
         try {
             SystemTray.getSystemTray().add(trayIcon);
         } catch (AWTException e) {
             log.error("Tray icon could not be added", e);
+        }
+        if (closed) {
+            // close() ran while the icon was added, and may have missed it
+            SystemTray.getSystemTray().remove(trayIcon);
+            return;
         }
 
         AdapterObservers.register(new AdapterObserver() {
@@ -96,7 +106,12 @@ public class TrayIcon {
     }
 
     public static void close() {
-        SystemTray.getSystemTray().remove(trayIcon);
+        closed = true;
+        java.awt.TrayIcon icon = trayIcon;
+        // getSystemTray() throws where there is no tray, and the adapter would then not stop
+        if (icon != null && isTrayIconSupported()) {
+            SystemTray.getSystemTray().remove(icon);
+        }
     }
 
     public static boolean isTrayIconSupported() {
