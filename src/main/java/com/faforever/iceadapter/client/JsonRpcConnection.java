@@ -11,6 +11,7 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.util.List;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -108,7 +109,7 @@ public final class JsonRpcConnection implements AutoCloseable {
         } catch (JsonProcessingException e) {
             // A streaming parser cannot find the next message after malformed input, so answer as JSON-RPC asks,
             // with no id since none could be read, and end the connection like any other the client broke.
-            log.error("RPC client sent malformed JSON, closing the connection", e);
+            log.error("RPC client sent malformed JSON, closing the connection: {}", JsonErrors.describe(e));
             write(errorResponse(NullNode.instance, PARSE_ERROR, "Parse error: " + e.getOriginalMessage()));
         } catch (IOException e) {
             if (!closed) {
@@ -138,8 +139,14 @@ public final class JsonRpcConnection implements AutoCloseable {
             log.warn("Unknown RPC method {} (id {})", method, id);
             respondWithError(id, METHOD_NOT_FOUND, "Method not found: " + method);
         } catch (Exception e) {
-            // Without the params: those of iceMsg hold ICE passwords and addresses, those of setIceServers credentials
-            log.error("RPC call {} (id {}) failed", method, id, e);
+            // Without the params: those of iceMsg hold ICE passwords and addresses, those of setIceServers credentials.
+            // A Jackson error quotes them, so it is logged without its message and stack trace.
+            Optional<JsonProcessingException> jsonError = JsonErrors.find(e);
+            if (jsonError.isPresent()) {
+                log.error("RPC call {} (id {}) failed: {}", method, id, JsonErrors.describe(jsonError.get()));
+            } else {
+                log.error("RPC call {} (id {}) failed", method, id, e);
+            }
             respondWithError(id, INTERNAL_ERROR, "Internal error: " + e);
         }
     }
