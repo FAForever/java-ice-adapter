@@ -1,5 +1,6 @@
 package com.faforever.iceadapter.peer;
 
+import com.faforever.iceadapter.util.ContextLogger;
 import com.faforever.iceadapter.util.LockUtil;
 import java.io.IOException;
 import java.net.DatagramPacket;
@@ -12,14 +13,12 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import lombok.SneakyThrows;
-import lombok.extern.slf4j.Slf4j;
 
 /**
  * The local UDP socket on which the game talks to one peer: what the game sends to it goes to the peer, and what the
  * peer sends is written from it to the game's lobby port. The game knows it as {@code 127.0.0.1:<local port>} from
  * {@code JoinGame} / {@code ConnectToPeer}.
  */
-@Slf4j
 final class GameDataBridge {
     private static final InetAddress LOOPBACK_ADDRESS = initLoopbackAddress();
     private static final int SOCKET_BUFFER_SIZE = 2 * 1024 * 1024;
@@ -35,7 +34,7 @@ final class GameDataBridge {
         void onGameData(byte[] data, int length);
     }
 
-    private final String peerIdentifier;
+    private final ContextLogger log;
     private final int lobbyPort;
     private final PeerTrafficStats traffic;
     private final DatagramSocket socket;
@@ -44,7 +43,7 @@ final class GameDataBridge {
 
     /** Opens the socket on {@code preferredPort}, or on any free port for 0. */
     GameDataBridge(String peerIdentifier, int preferredPort, int lobbyPort, PeerTrafficStats traffic) {
-        this.peerIdentifier = peerIdentifier;
+        this.log = ContextLogger.forPeer(GameDataBridge.class, peerIdentifier);
         this.lobbyPort = lobbyPort;
         this.traffic = traffic;
         this.socket = open(preferredPort);
@@ -56,10 +55,10 @@ final class GameDataBridge {
             DatagramSocket socket = new DatagramSocket(port);
             socket.setReceiveBufferSize(SOCKET_BUFFER_SIZE);
             socket.setSendBufferSize(SOCKET_BUFFER_SIZE);
-            log.debug("Now forwarding data to peer {}", peerIdentifier);
+            log.debug("Listening for the game on port {}", socket.getLocalPort());
             return socket;
         } catch (SocketException e) {
-            log.error("Could not create socket for peer: {}", peerIdentifier, e);
+            log.error("Could not open the port the game sends to", e);
             throw e;
         }
     }
@@ -83,12 +82,9 @@ final class GameDataBridge {
             } catch (IOException e) {
                 traffic.writeToGameFailed();
                 if (closing) {
-                    log.debug("Ignoring error the send packet because the connection was closed {}", peerIdentifier);
+                    log.debug("Could not write to the game, the connection is closing");
                 } else {
-                    log.error(
-                            "Error while writing to local FA as peer (probably disconnecting from peer) {}",
-                            peerIdentifier,
-                            e);
+                    log.error("Could not write to the game", e);
                 }
             }
         });
@@ -106,21 +102,15 @@ final class GameDataBridge {
                 receiver.onGameData(data, packet.getLength());
             } catch (IOException e) {
                 if (closing) {
-                    log.debug(
-                            "Ignoring error the receive packet because the connection was closed as peer {}",
-                            peerIdentifier);
+                    log.debug("Could not read from the game, the connection is closing");
                 } else {
-                    log.debug(
-                            "Error while reading from local FA as peer (probably disconnecting from peer) {}",
-                            peerIdentifier,
-                            e);
+                    log.debug("Could not read from the game", e);
                 }
                 return;
             }
         }
         log.debug(
-                "No longer listening for messages from FA for peer {} (interrupted: {}, session replaced: {}, closing: {})",
-                peerIdentifier,
+                "No longer listening for the game (interrupted: {}, session replaced: {}, closing: {})",
                 Thread.currentThread().isInterrupted(),
                 !stillCurrent.getAsBoolean(),
                 closing);

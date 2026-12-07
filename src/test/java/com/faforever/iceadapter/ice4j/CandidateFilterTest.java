@@ -19,7 +19,8 @@ class CandidateFilterTest {
                         List.of(HOST_CANDIDATE, SERVER_REFLEXIVE_CANDIDATE),
                         new CandidatePolicy(false, true, true),
                         true,
-                        "test"));
+                        "test",
+                        "our"));
     }
 
     @Test
@@ -27,7 +28,7 @@ class CandidateFilterTest {
         assertEquals(
                 Set.of(HOST_CANDIDATE),
                 CandidateUtil.usableTypes(
-                        List.of(HOST_CANDIDATE), new CandidatePolicy(false, false, true), true, "test"));
+                        List.of(HOST_CANDIDATE), new CandidatePolicy(false, false, true), true, "test", "our"));
     }
 
     @Test
@@ -38,13 +39,15 @@ class CandidateFilterTest {
                         List.of(HOST_CANDIDATE, SERVER_REFLEXIVE_CANDIDATE),
                         new CandidatePolicy(false, false, true),
                         false,
-                        "test"));
+                        "test",
+                        "our"));
     }
 
     @Test
     void nothingGatheredStaysNothing() {
         assertEquals(
-                Set.of(), CandidateUtil.usableTypes(List.of(), new CandidatePolicy(false, false, true), true, "test"));
+                Set.of(),
+                CandidateUtil.usableTypes(List.of(), new CandidatePolicy(false, false, true), true, "test", "our"));
     }
 
     @Test
@@ -55,6 +58,7 @@ class CandidateFilterTest {
                         List.of(HOST_CANDIDATE, RELAYED_CANDIDATE),
                         new CandidatePolicy(false, false, true),
                         true,
-                        "test"));
+                        "test",
+                        "our"));
     }
 }

@@ -2,6 +2,7 @@ package com.faforever.iceadapter.ice4j;
 
 import com.faforever.iceadapter.model.CandidatesMessage;
 import com.faforever.iceadapter.util.AdapterExecutor;
+import com.faforever.iceadapter.util.ContextLogger;
 import java.io.IOException;
 import java.net.DatagramSocket;
 import java.net.SocketException;
@@ -11,7 +12,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import lombok.extern.slf4j.Slf4j;
 import org.ice4j.ice.Agent;
 import org.ice4j.ice.CandidatePair;
 import org.ice4j.ice.Component;
@@ -26,7 +26,6 @@ import org.ice4j.socket.DelegatingDatagramSocket;
  * One attempt to connect to a peer: an ice4j agent with its media stream and component, from gathering our candidates
  * to a selected pair. A new attempt starts on every offer and every reconnect; the old one is closed as a whole.
  */
-@Slf4j
 public final class IceAttempt {
     private static final int SOCKET_BUFFER_SIZE = 2 * 1024 * 1024; // 2 MB
 
@@ -49,14 +48,17 @@ public final class IceAttempt {
         CLOSED
     }
 
-    private final String logPrefix;
+    private final String peer;
+    private final ContextLogger log;
     private final Agent agent;
     private final IceMediaStream mediaStream;
     private volatile Component component;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
-    public IceAttempt(boolean controlling, String logPrefix) {
-        this.logPrefix = logPrefix;
+    /** {@code peer} names the remote player in the log. */
+    public IceAttempt(boolean controlling, String peer) {
+        this.peer = peer;
+        this.log = ContextLogger.forPeer(IceAttempt.class, peer);
         agent = new Agent();
         agent.setControlling(controlling);
         mediaStream = agent.createMediaStream("faData");
@@ -65,14 +67,14 @@ public final class IceAttempt {
     /** Gathers from every STUN server, and from the TURN servers of {@code turnServers}. */
     public void addHarvesters(List<IceServer> stunServers, List<IceServer> turnServers) {
         stunServers.stream().flatMap(s -> s.stunAddresses().stream()).forEach(address -> {
-            log.info("{} Add STUN harvester for {}", logPrefix, address.getHostName());
+            log.info("Add STUN harvester for {}", address.getHostName());
             agent.addCandidateHarvester(new StunCandidateHarvester(address));
         });
 
         turnServers.forEach(iceServer -> iceServer.turnAddresses().forEach(address -> {
             var harvester = new GuardedTurnCandidateHarvester(
                     address, new LongTermCredential(iceServer.turnUsername(), iceServer.turnCredential()));
-            log.info("{} Add TURN harvester for {}", logPrefix, address.getHostName());
+            log.info("Add TURN harvester for {}", address.getHostName());
             agent.addCandidateHarvester(harvester);
         }));
     }
@@ -118,13 +120,12 @@ public final class IceAttempt {
 
     /** Our candidates, as the offer or answer to send to {@code remoteId}. */
     public CandidatesMessage localCandidates(int localId, int remoteId, CandidatePolicy policy) {
-        return CandidateUtil.packCandidates(localId, remoteId, agent, component, policy, logPrefix + " our candidates");
+        return CandidateUtil.packCandidates(localId, remoteId, agent, component, policy, peer);
     }
 
     /** Adds the remote's candidates and credentials from its offer or answer. */
     public void addRemoteCandidates(CandidatesMessage remoteCandidates, CandidatePolicy policy) {
-        CandidateUtil.unpackCandidates(
-                remoteCandidates, agent, component, mediaStream, policy, logPrefix + " their candidates");
+        CandidateUtil.unpackCandidates(remoteCandidates, agent, component, mediaStream, policy, peer);
     }
 
     /** Runs the connectivity checks and waits for them to complete, fail or take longer than {@code timeout}. */
@@ -140,7 +141,7 @@ public final class IceAttempt {
             try {
                 Thread.sleep(20);
             } catch (InterruptedException e) {
-                log.error("{} Interrupted while waiting for ICE", logPrefix, e);
+                log.error("Interrupted while waiting for ICE", e);
                 return Outcome.INTERRUPTED;
             }
 
@@ -194,7 +195,7 @@ public final class IceAttempt {
             socket.setReceiveBufferSize(SOCKET_BUFFER_SIZE);
             socket.setSendBufferSize(SOCKET_BUFFER_SIZE);
         } catch (SocketException e) {
-            log.warn("{} Could not set buffer size on socket", logPrefix, e);
+            log.warn("Could not set buffer size on socket", e);
         }
     }
 }
