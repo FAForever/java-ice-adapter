@@ -99,19 +99,20 @@ public class RPCHandler {
     }
 
     public void iceMsg(long remotePlayerId, String msg) {
-        boolean err;
+        CandidatesMessage message;
         try {
-            err = !callbacks.onIceMsg((int) remotePlayerId, objectMapper.readValue(msg, CandidatesMessage.class));
+            message = objectMapper.readValue(msg, CandidatesMessage.class);
         } catch (IOException e) {
-            log.error("Failed to parse iceMsg {}", msg, e);
+            // Not the message itself: it holds the ICE password and the remote player's addresses
+            log.error("Failed to parse the ICE message from {} ({} characters)", remotePlayerId, msg.length(), e);
             return;
         }
+        // CandidatesMessage.toString leaves out the password and the addresses
+        log.info("IceMsg received {}", message);
 
-        if (err) {
+        if (!callbacks.onIceMsg((int) remotePlayerId, message)) {
             log.error("ICE MESSAGE IGNORED for id: {}", remotePlayerId);
         }
-
-        log.info("IceMsg received {}", msg);
     }
 
     public void sendToGpgNet(String header, Object... args) {

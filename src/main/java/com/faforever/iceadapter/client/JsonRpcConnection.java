@@ -135,10 +135,11 @@ public final class JsonRpcConnection implements AutoCloseable {
                 write(response);
             }
         } catch (MethodNotFoundException e) {
-            log.warn("Unknown RPC method: {}", message);
+            log.warn("Unknown RPC method {} (id {})", method, id);
             respondWithError(id, METHOD_NOT_FOUND, "Method not found: " + method);
         } catch (Exception e) {
-            log.error("RPC call failed: {}", message, e);
+            // Without the params: those of iceMsg hold ICE passwords and addresses, those of setIceServers credentials
+            log.error("RPC call {} (id {}) failed", method, id, e);
             respondWithError(id, INTERNAL_ERROR, "Internal error: " + e);
         }
     }
