@@ -7,6 +7,7 @@ import com.faforever.iceadapter.util.NoFreePortException;
 import com.faforever.iceadapter.util.ProcessUptime;
 import java.util.concurrent.Callable;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.bridge.SLF4JBridgeHandler;
 import picocli.CommandLine;
 
 /** Reads the command line and starts the adapter. */
@@ -28,6 +29,10 @@ public class Main implements Callable<Integer> {
 
     @Override
     public Integer call() {
+        // ice4j logs through java.util.logging; without this its lines go to stderr, which nobody keeps
+        SLF4JBridgeHandler.removeHandlersForRootLogger();
+        SLF4JBridgeHandler.install();
+
         log.info("Version: {}", Version.get());
         Runtime runtime = Runtime.getRuntime();
         log.info(

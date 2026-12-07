@@ -30,7 +30,9 @@ dependencies {
 
     implementation("org.jitsi:ice4j:3.2-25-g05f5c66")
     implementation("com.google.guava:guava:$guavaVersion")
-    implementation("org.slf4j:slf4j-api:1.7.36")
+    implementation("org.slf4j:slf4j-api:$slf4jVersion")
+    // ice4j logs through java.util.logging
+    implementation("org.slf4j:jul-to-slf4j:$slf4jVersion")
     implementation("ch.qos.logback:logback-classic:$logbackVersion")
     implementation("ch.qos.logback:logback-core:$logbackVersion")
     implementation("org.java-websocket:Java-WebSocket:1.5.3")

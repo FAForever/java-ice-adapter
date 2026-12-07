@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Logging for the adapter under test: the console, and a plain file instead of the bundled config's daily
-     rolling one, so each run's log is a single file. -->
+     rolling one, so each run's log is a single file. Same pattern as the bundled config. -->
 <configuration>
+  <contextListener class="ch.qos.logback.classic.jul.LevelChangePropagator">
+    <resetJUL>true</resetJUL>
+  </contextListener>
+
+  <variable name="PATTERN"
+            value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36}%replace( %kvp{NONE}){'^ $', ''} - %msg%n"/>
+
   <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
     <encoder>
-      <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{24} - %msg%n</pattern>
+      <pattern>${PATTERN}</pattern>
     </encoder>
   </appender>
 
@@ -12,11 +19,17 @@
   <appender name="FILE" class="ch.qos.logback.core.FileAppender">
     <file>${LOG_DIR}/ice-adapter.log</file>
     <encoder>
-      <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level %m \(%logger{36}:%L\)%n</pattern>
+      <pattern>${PATTERN}</pattern>
     </encoder>
   </appender>
 
-  <root level="DEBUG">
+  <logger name="com.faforever.iceadapter" level="DEBUG"/>
+  <!-- Unlike the bundled config, which keeps ice4j at WARN for privacy: the test logs stay on the machine, and ice4j's
+       pair checks and state changes are what explains a flaky connection. -->
+  <logger name="org.ice4j" level="INFO"/>
+  <logger name="org.jitsi" level="INFO"/>
+
+  <root level="INFO">
     <appender-ref ref="STDOUT"/>
     <appender-ref ref="FILE"/>
   </root>
