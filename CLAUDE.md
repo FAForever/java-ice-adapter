@@ -9,6 +9,7 @@
 | Package | Holds |
 |---|---|
 | `app` | `Main` (command line) and `IceAdapter`, which builds and wires everything |
+| (root) | Only `IceAdapter`, the main class the FAF client names on its command line (`-cp <jar> com.faforever.iceadapter.IceAdapter`). It calls `app.Main`; keep it until the client changes |
 | `config` | `AdapterConfig`, `IceOptions` |
 | `model` | Plain values shared across packages: candidates messages, `PeerSnapshot`, `IceState`, `GameState`, `GpgnetMessage`, `Version`, ... |
 | `port` | Interfaces between the parts: `ClientEvents`, `GameConnection`, `FafRpcCallbacks`, `AdapterObserver(s)`, `AdapterControl`, ... |
