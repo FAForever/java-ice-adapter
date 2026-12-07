@@ -18,6 +18,7 @@ import com.faforever.iceadapter.port.FafRpcCallbacks;
 import com.faforever.iceadapter.port.GameConnectionListener;
 import com.faforever.iceadapter.util.AdapterExecutor;
 import com.faforever.iceadapter.util.BackgroundStep;
+import com.faforever.iceadapter.util.ContextLogger;
 import com.faforever.iceadapter.util.LockUtil;
 import com.faforever.iceadapter.util.NetworkAdapters;
 import com.faforever.iceadapter.util.ProcessUptime;
@@ -123,14 +124,16 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
 
     @Override
     public void onHostGame(String mapName) {
-        log.info("onHostGame");
+        log.info("Hosting a game on {}", mapName);
         createGameSession();
         gpgNetServer.send(new GpgnetMessage.HostGame(mapName));
     }
 
     @Override
     public void onJoinGame(String remotePlayerLogin, int remotePlayerId) {
-        log.info("onJoinGame {} {}", remotePlayerId, remotePlayerLogin);
+        log.atInfo()
+                .addKeyValue(ContextLogger.PEER, Peer.identifier(remotePlayerLogin, remotePlayerId))
+                .log("Joining the game of this player");
         createGameSession();
         int port = gameSession.connectToPeer(remotePlayerLogin, remotePlayerId, false, 0);
 
@@ -143,11 +146,15 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
                 && gpgNetServer.getGameState().isPresent()
                 && (gpgNetServer.getGameState().get() == GameState.LAUNCHING
                         || gpgNetServer.getGameState().get() == GameState.ENDED)) {
-            log.warn("Game ended or in progress, ABORTING connectToPeer");
+            log.atWarn()
+                    .addKeyValue(ContextLogger.PEER, Peer.identifier(remotePlayerLogin, remotePlayerId))
+                    .log("Not connecting: the game is {}", gpgNetServer.getGameStateString());
             return;
         }
 
-        log.info("onConnectToPeer {} {}, offer: {}", remotePlayerId, remotePlayerLogin, offer);
+        log.atInfo()
+                .addKeyValue(ContextLogger.PEER, Peer.identifier(remotePlayerLogin, remotePlayerId))
+                .log(offer ? "Connecting, we offer" : "Connecting, they offer");
         int port = gameSession.connectToPeer(remotePlayerLogin, remotePlayerId, offer, 0);
 
         gpgNetServer.send(new GpgnetMessage.ConnectToPeer(port, remotePlayerLogin, remotePlayerId));
@@ -155,7 +162,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
 
     @Override
     public void onDisconnectFromPeer(int remotePlayerId) {
-        log.info("onDisconnectFromPeer {}", remotePlayerId);
+        log.info("Disconnecting from player {}", remotePlayerId);
         gameSession.disconnectFromPeer(remotePlayerId);
 
         gpgNetServer.send(new GpgnetMessage.DisconnectFromPeer(remotePlayerId));
@@ -181,7 +188,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     public void onGameConnectionLost() {
         LockUtil.executeWithLock(lockGameSession, () -> {
             if (gameSession != null) {
-                log.info("FA SHUTDOWN, closing everything");
+                log.info("Lost the game, closing every connection");
                 gameSession.close();
                 gameSession = null;
                 // Do not put code outside of this if clause, else it will be executed multiple times
@@ -194,7 +201,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         GameSession current = gameSession;
         if (current != null) {
             current.setGameEnded(true);
-            log.info("GameEnded received, stopping reconnects...");
+            log.info("The game has ended, no more reconnects");
         }
     }
 
@@ -212,7 +219,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
      * Stop the ICE adapter
      */
     public void close(int status) {
-        log.info("close() - stopping the adapter. Status: {}", status);
+        log.info("Stopping the adapter, exit status {}", status);
 
         onGameConnectionLost(); // will close gameSession aswell
         gpgNetServer.close();

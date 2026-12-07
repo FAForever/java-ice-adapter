@@ -80,7 +80,7 @@ class SignallingFaultsIT {
 
         alice.adapter().rpc.call("iceMsg", bob.id(), bobsAnswer);
 
-        alice.awaitLog("ICE MESSAGE IGNORED for id: " + bob.id());
+        alice.awaitLog("Ignored the ICE message from " + bob.id() + ": there is no connection to that player");
         assertThat(alice.relays()).as("alice's relays after the late message").isEmpty();
         assertThat(alice.adapter().process.isAlive()).as("alice's adapter").isTrue();
     }

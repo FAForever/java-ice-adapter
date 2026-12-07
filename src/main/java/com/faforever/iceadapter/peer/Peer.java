@@ -91,7 +91,7 @@ public class Peer {
         return identifier(remoteLogin, remoteId);
     }
 
-    static String identifier(String login, int id) {
+    public static String identifier(String login, int id) {
         return "%s(%d)".formatted(login, id);
     }
 }

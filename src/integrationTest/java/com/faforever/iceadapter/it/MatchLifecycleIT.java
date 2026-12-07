@@ -75,7 +75,7 @@ class MatchLifecycleIT {
         Mark beforeConnect = lobby.mark();
         alice.adapter().control.connectToPeer(bob.login(), bob.id(), true);
 
-        alice.awaitLog("Game ended or in progress, ABORTING connectToPeer");
+        alice.awaitLog("Not connecting: the game is Launching");
         lobby.awaitTrafficResumes(alice, bob);
         alice.link(bob).assertConnectedVia("host");
         bob.link(alice).assertConnectedVia("host");
@@ -97,7 +97,7 @@ class MatchLifecycleIT {
 
         alice.adapter().rpc.abort();
 
-        alice.awaitLog("Lost connection to the RPC client. GameState: LAUNCHING, NOT STOPPING!");
+        alice.awaitLog("Lost the connection to the FAF client while the game runs, so the adapter keeps running");
         // It shows its info window instead, to tell the player it stays. The jar CI builds has no JavaFX, and
         // without a display JavaFX can't start, so here the attempt ends in one of these two lines.
         alice.awaitLog("Could not create debug window, no JavaFX found|DebugWindows stopped");
