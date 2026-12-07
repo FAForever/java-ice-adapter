@@ -34,8 +34,10 @@ dependencies {
     implementation("ch.qos.logback:logback-classic:$logbackVersion")
     implementation("ch.qos.logback:logback-core:$logbackVersion")
     implementation("org.java-websocket:Java-WebSocket:1.5.3")
-    implementation('com.fasterxml.jackson.core:jackson-databind:2.13.4.2')
-    implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.13.4")
+    // The version ice4j's jitsi-utils needs; it won the conflict against the 2.13 declared here before anyway
+    implementation(platform("com.fasterxml.jackson:jackson-bom:$jacksonVersion"))
+    implementation("com.fasterxml.jackson.core:jackson-databind")
+    implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
 
     if(javafxClasspath == "compileOnly") {
         compileOnly("org.openjfx:javafx-base:${javafxVersion}:${javafxPlatform}")
@@ -90,7 +92,8 @@ dependencies {
     integrationTestImplementation("org.junit.jupiter:junit-jupiter")
     integrationTestRuntimeOnly("org.junit.platform:junit-platform-launcher")
     integrationTestImplementation("org.assertj:assertj-core:3.25.3")
-    integrationTestImplementation('com.fasterxml.jackson.core:jackson-databind:2.13.4.2')
+    integrationTestImplementation(platform("com.fasterxml.jackson:jackson-bom:$jacksonVersion"))
+    integrationTestImplementation("com.fasterxml.jackson.core:jackson-databind")
 }
 
 // The FAF client puts its own JavaFX jars on the class path next to the -nojfx adapter jar; ClientCommandLineIT
