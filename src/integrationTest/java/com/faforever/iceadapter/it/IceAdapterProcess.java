@@ -183,8 +183,10 @@ final class IceAdapterProcess implements AutoCloseable {
                 "-Xmx512m",
                 "-Djava.awt.headless=true",
                 "-Dlogback.configurationFile=" + logbackConfig.toUri(),
-                "-jar",
+                // As the FAF client starts it, not with -jar: the client names com.faforever.iceadapter.IceAdapter
+                "-cp",
                 IntegrationTestSupport.iceAdapterJar().toString(),
+                "com.faforever.iceadapter.IceAdapter",
                 "--id=" + playerId,
                 "--login=" + login,
                 "--game-id=" + gameId,
