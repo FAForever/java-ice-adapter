@@ -8,13 +8,13 @@ import com.faforever.iceadapter.model.LobbyInitMode;
 import com.faforever.iceadapter.model.Version;
 import com.faforever.iceadapter.port.FafRpcCallbacks;
 import com.faforever.iceadapter.port.GameConnection;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -102,9 +102,13 @@ public class RPCHandler {
         CandidatesMessage message;
         try {
             message = objectMapper.readValue(msg, CandidatesMessage.class);
-        } catch (IOException e) {
-            // Not the message itself: it holds the ICE password and the remote player's addresses
-            log.error("Failed to parse the ICE message from {} ({} characters)", remotePlayerId, msg.length(), e);
+        } catch (JsonProcessingException e) {
+            // Neither the message nor the exception: both quote the ICE password and the remote player's addresses
+            log.error(
+                    "Failed to parse the ICE message from {} ({} characters): {}",
+                    remotePlayerId,
+                    msg.length(),
+                    JsonErrors.describe(e));
             return;
         }
         // CandidatesMessage.toString leaves out the password and the addresses
