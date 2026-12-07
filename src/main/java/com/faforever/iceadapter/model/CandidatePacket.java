@@ -21,4 +21,10 @@ public record CandidatePacket(
     public int compareTo(CandidatePacket o) {
         return (int) (o.priority - this.priority);
     }
+
+    /** Without the addresses, which are where the player is: logs end up in public bug reports. */
+    @Override
+    public String toString() {
+        return type + "/" + protocol + " port " + port;
+    }
 }

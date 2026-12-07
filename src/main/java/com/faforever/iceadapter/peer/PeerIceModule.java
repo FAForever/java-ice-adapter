@@ -15,9 +15,11 @@ import com.faforever.iceadapter.port.AdapterObserver;
 import com.faforever.iceadapter.port.AdapterObservers;
 import com.faforever.iceadapter.port.ClientEvents;
 import com.faforever.iceadapter.util.AdapterExecutor;
+import com.faforever.iceadapter.util.LogAddresses;
 import com.faforever.iceadapter.util.SerialExecutor;
 import java.io.IOException;
 import java.net.DatagramPacket;
+import java.net.SocketAddress;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.*;
@@ -510,10 +512,14 @@ public class PeerIceModule {
             log.warn(
                     "{} ice4j's component socket would have sent from {}, not from the selected pair's {}",
                     getLogPrefix(),
-                    componentLocal,
-                    socket.getLocalSocketAddress());
+                    componentLocal instanceof SocketAddress address ? LogAddresses.of(address) : componentLocal,
+                    LogAddresses.of(socket.getLocalSocketAddress()));
         }
-        log.info("{} Sending game data from {} to {}", getLogPrefix(), socket.getLocalSocketAddress(), target);
+        log.info(
+                "{} Sending game data from {} to {}",
+                getLogPrefix(),
+                LogAddresses.of(socket.getLocalSocketAddress()),
+                LogAddresses.of(target));
         dataPath = new DataPath(current, socket, target);
     }
 
