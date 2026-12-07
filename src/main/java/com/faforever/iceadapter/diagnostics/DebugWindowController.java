@@ -8,13 +8,9 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.layout.HBox;
 import javafx.util.Callback;
 import lombok.extern.slf4j.Slf4j;
-import org.slf4j.LoggerFactory;
 
 @Slf4j
 public class DebugWindowController {
-    // Off: the text area holds every log line, which costs a lot of memory and CPU; it should keep only the last ones
-    private static final boolean LOG_TEXT_AREA = false;
-
     public static DebugWindowController INSTANCE;
 
     public HBox genericInfo;
@@ -23,7 +19,6 @@ public class DebugWindowController {
     public Label rpcPortLabel;
     public Label gpgnetPortLabel;
     public Label lobbyPortLabel;
-    public TextArea logTextArea;
     public HBox rpcGpgInfo;
     public HBox gpgnetInfo;
     public Label rpcServerStatus;
@@ -62,17 +57,6 @@ public class DebugWindowController {
 
     @FXML
     private void initialize() {
-        if (LOG_TEXT_AREA) {
-            ((TextAreaLogAppender)
-                            ((ch.qos.logback.classic.Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME))
-                                    .getAppender("TEXTAREA"))
-                    .setTextArea(logTextArea);
-        }
-
-        logTextArea
-                .textProperty()
-                .addListener((observableValue, oldVal, newVal) -> logTextArea.setScrollTop(Double.MAX_VALUE));
-
         idColumn.setCellValueFactory(new PropertyValueFactory<>("id"));
         loginColumn.setCellValueFactory(new PropertyValueFactory<>("login"));
         offerColumn.setCellValueFactory(new PropertyValueFactory<>("localOffer"));

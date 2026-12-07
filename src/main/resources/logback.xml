@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
+  <!-- The FAF client sets LOG_DIR. Without it, as when the adapter is started by hand, the logs go to the temp
+       directory, not to a directory named LOG_DIR_IS_UNDEFINED in the working directory. -->
+  <variable name="LOG_DIR" value="${LOG_DIR:-${java.io.tmpdir}/faf-ice-adapter}"/>
+
   <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
     <!-- By default, encoders are assigned the type ch.qos.logback.classic.encoder.PatternLayoutEncoder -->
     <encoder>
@@ -21,15 +25,8 @@
     </encoder>
   </appender>
 
-  <appender name="TEXTAREA" class="com.faforever.iceadapter.diagnostics.TextAreaLogAppender">
-    <encoder>
-      <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{5} - %msg%n</pattern>
-    </encoder>
-  </appender>
-
   <root level="DEBUG">
     <appender-ref ref="STDOUT"/>
     <appender-ref ref="FILE"/>
-    <appender-ref ref="TEXTAREA"/>
   </root>
 </configuration>

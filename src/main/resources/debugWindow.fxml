@@ -71,8 +71,6 @@
 
         </VBox>
 
-        <TextArea fx:id="logTextArea" editable="false" prefHeight="200.0" prefWidth="1200" text="" wrapText="false" AnchorPane.bottomAnchor="0.0" />
-
     </children>
 
     <stylesheets>

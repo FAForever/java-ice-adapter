@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Console-only logging for the adapter under test. The bundled logback.xml wires in the JavaFX
-     TextAreaLogAppender, which a -nojfx jar on a plain JDK cannot load. -->
+<!-- Logging for the adapter under test: the console, and a plain file instead of the bundled config's daily
+     rolling one, so each run's log is a single file. -->
 <configuration>
   <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
     <encoder>
