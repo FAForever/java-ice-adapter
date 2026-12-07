@@ -17,6 +17,7 @@ import com.faforever.iceadapter.port.AdapterObservers;
 import com.faforever.iceadapter.port.FafRpcCallbacks;
 import com.faforever.iceadapter.port.GameConnectionListener;
 import com.faforever.iceadapter.util.AdapterExecutor;
+import com.faforever.iceadapter.util.BackgroundStep;
 import com.faforever.iceadapter.util.LockUtil;
 import com.faforever.iceadapter.util.NetworkAdapters;
 import com.faforever.iceadapter.util.ProcessUptime;
@@ -49,6 +50,9 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     private final IceServerRegistry iceServers;
     private final AdapterExecutor executor = new AdapterExecutor();
 
+    /** Set from {@link #start()}; a game session waits for it, because ice4j reads its configuration only once. */
+    private volatile BackgroundStep ice4jConfiguration;
+
     // The current game session, from HostGame or JoinGame until the game disconnects; null outside one
     private volatile GameSession gameSession;
     private final Lock lockGameSession = new ReentrantLock();
@@ -58,7 +62,11 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
         this.iceServers = new IceServerRegistry(config.pingCount(), executor);
     }
 
-    /** Before anything else touches ice4j: it reads its configuration once. */
+    /**
+     * Sets ice4j's configuration, before ice4j reads it once, when the first game session builds an agent. Off the
+     * way to the RPC server: listing the network adapters and loading ice4j's configuration library (Kotlin reflection
+     * and Typesafe Config, about 1400 classes) took 0.2 s on a fast machine, and slow ones are many times slower.
+     */
     private void configureIce4j() {
         System.setProperty("ice4j.ice.max-check-list-size", String.valueOf(MAX_CHECK_LIST_SIZE));
         List<String> skipped = NetworkAdapters.logAndChooseSkipped(config.allNetworkAdapters());
@@ -78,7 +86,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
      * talk to, and the game hung in the lobby.
      */
     public void start() {
-        timed("ice4j configuration", this::configureIce4j);
+        ice4jConfiguration = BackgroundStep.start("ice4j configuration", this::configureIce4j);
 
         // Before the servers: telemetry registers here, and must see them start
         timed("telemetry", () -> Debug.init(config, executor, this));
@@ -154,6 +162,7 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
     }
 
     private void createGameSession() {
+        ice4jConfiguration.await("The game session");
         LockUtil.executeWithLock(lockGameSession, () -> {
             if (gameSession != null) {
                 gameSession.close();
