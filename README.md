@@ -93,8 +93,8 @@ faf-ice-adapter usage:
 --lobby-port arg (=0)                set the port the game lobby should use for incoming UDP packets from the PeerRelay
 --log-directory arg                  (DEPRECATED, use env variable LOG_DIR)set a log directory to write ice_adapter_0 log files
 --force-relay                        force the usage of relay candidates only
---debug-window                       activate the debug window if there is a display
---info-window                        activate the info window if there is a display (allows access at the debug window)
+--debug-window                       activate the debug window
+--info-window                        activate the info window (allows access at the debug window)
 --delay-ui arg                       delays the launch of the info and debug window by arg ms
 ```
 
