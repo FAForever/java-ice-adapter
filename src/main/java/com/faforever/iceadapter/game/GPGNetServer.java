@@ -66,6 +66,7 @@ public class GPGNetServer implements GameConnection, AutoCloseable {
 
         try {
             this.serverSocket = new ServerSocket(config.gpgnetPort());
+            AdapterObservers.all().gpgnetStarted();
         } catch (IOException e) {
             log.error("Couldn't start GPGNetServer", e);
             listener.onServerFailed();

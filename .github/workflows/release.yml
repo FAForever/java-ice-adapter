@@ -31,19 +31,17 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Checks
-        run: ./gradlew --stacktrace -PjavafxPlatform=linux check
+        run: ./gradlew --stacktrace check
 
-      - name: Build Windows Files
+      - name: Build the jar
+        # One jar for every platform. It is also published under the names of the former per-platform jars, which
+        # clients download by name: -nojfx (downlords-faf-client), -win and -linux (other clients).
         run: |
-          ./gradlew -Pversion="${{ github.event.inputs.version }}" -PjavafxPlatform=win --stacktrace shadowJar
-
-      - name: Build Linux Files
-        run: |
-          ./gradlew -Pversion="${{ github.event.inputs.version }}" -PjavafxPlatform=linux --stacktrace shadowJar
-
-      - name: Build No-JavaFX Files
-        run: |
-          ./gradlew -Pversion="${{ github.event.inputs.version }}" -PjavafxPlatform=linux -PjavafxClasspath=compileOnly --stacktrace shadowJar
+          version="${{ github.event.inputs.version }}"
+          ./gradlew -Pversion="$version" --stacktrace shadowJar
+          for suffix in nojfx win linux; do
+            cp "build/libs/faf-ice-adapter-$version.jar" "build/libs/faf-ice-adapter-$version-$suffix.jar"
+          done
 
       - name: Create Draft Release
         id: create_release

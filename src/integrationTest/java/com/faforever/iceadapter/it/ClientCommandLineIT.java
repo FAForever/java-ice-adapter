@@ -21,9 +21,8 @@ import org.junit.jupiter.api.extension.RegisterExtension;
  * ({@code --access-token}, {@code --icebreaker-base-url}) that it has to ignore. Change it here only together with
  * the client.
  *
- * <p>Like the client, it sets no logback configuration, so the adapter logs with its own, which includes the
- * debug window's appender and so loads JavaFX; and like the client, it puts JavaFX jars on the class path next to
- * the adapter jar. CI tests the {@code -nojfx} jar the client ships, which has none of its own.
+ * <p>Like the client, it sets no logback configuration, so the adapter logs with its own; and like the client, it
+ * puts JavaFX jars on the class path next to the adapter jar, which no longer uses them.
  *
  * <p>The test adds only what keeps it off the network and off the screen: {@code --telemetry-server} on a local
  * port nobody listens on (the client leaves the default, FAF's telemetry server), and {@code java.awt.headless}.
@@ -72,7 +71,7 @@ class ClientCommandLineIT {
                 "-Dorg.ice4j.ipv6.DISABLED=true",
                 // Added by the test, see the class comment
                 "-Djava.awt.headless=true",
-                // The adapter jar, then the client's own JavaFX jars: the -nojfx jar the client ships has none.
+                // The adapter jar, then the client's own JavaFX jars, which the adapter ignores.
                 "-cp",
                 IntegrationTestSupport.iceAdapterJar() + File.pathSeparator + clientJavafxClasspath(),
                 "com.faforever.iceadapter.IceAdapter",

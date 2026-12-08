@@ -15,9 +15,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
       - name: Run Checks
-        run: ./gradlew --stacktrace -PjavafxPlatform=linux build
+        run: ./gradlew --stacktrace build
   integration-tests:
-    # The adapter's -nojfx jar against faf-test-harness mock games, on both platforms the client ships for.
+    # The adapter jar against faf-test-harness mock games, on both platforms the client ships for.
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +51,7 @@ jobs:
       - name: Run integration tests
         # Below the job's limit, so a hanging run still leaves time to upload its logs.
         timeout-minutes: 15
-        run: ./gradlew --stacktrace -PjavafxClasspath=compileOnly integrationTest
+        run: ./gradlew --stacktrace integrationTest
       - name: Upload failed test runs
         # The *FailureReport task gathers them, and lists them in the job summary.
         if: failure()
@@ -104,7 +104,7 @@ jobs:
       - name: Run TURN integration tests
         # Below the job's limit, so a hanging run still leaves time to upload its logs.
         timeout-minutes: 15
-        run: ./gradlew --stacktrace -PjavafxClasspath=compileOnly turnIntegrationTest
+        run: ./gradlew --stacktrace turnIntegrationTest
       - name: Upload failed test runs
         # The *FailureReport task gathers them, and lists them in the job summary.
         if: failure()
@@ -133,5 +133,5 @@ jobs:
       - name : run infer action
         uses: docker://ghcr.io/martinwitt/infer-train:master
         with:
-            build-command: "./gradlew --stacktrace -PjavafxPlatform=linux build"
+            build-command: "./gradlew --stacktrace build"
             use-annotations: "true"

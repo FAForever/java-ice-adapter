@@ -98,9 +98,8 @@ class MatchLifecycleIT {
         alice.adapter().rpc.abort();
 
         alice.awaitLog("Lost the connection to the FAF client while the game runs, so the adapter keeps running");
-        // It shows its info window instead, to tell the player it stays. The jar CI builds has no JavaFX, and
-        // without a display JavaFX can't start, so here the attempt ends in one of these two lines.
-        alice.awaitLog("Could not create debug window, no JavaFX found|DebugWindows stopped");
+        // It shows its info window instead, to tell the player it stays. The tests run without a display.
+        alice.awaitLog("No display, so no window");
         lobby.awaitTrafficResumes(alice, bob);
         assertThat(alice.game().awaitExit(MATCH)).as("alice's game exit code").isZero();
         assertThat(alice.adapter().process.isAlive())

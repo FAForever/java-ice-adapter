@@ -112,7 +112,7 @@ class UiPlaygroundIT {
               for (let i = 0; i < info.count; i++) {
                 const w = info.objectAtIndex(i);
                 if (w.objectForKey('kCGWindowOwnerPID').js !== pid || w.objectForKey('kCGWindowLayer').js !== 0) continue;
-                // Untitled are the hidden helper windows AWT and JavaFX create, not the adapter's.
+                // Untitled are hidden helper windows, not the adapter's.
                 const title = w.objectForKey('kCGWindowName');
                 if (!title || !title.js) continue;
                 const b = w.objectForKey('kCGWindowBounds');

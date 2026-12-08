@@ -1,367 +1,194 @@
 package com.faforever.iceadapter.diagnostics;
 
 import com.faforever.iceadapter.config.AdapterConfig;
-import com.faforever.iceadapter.model.GameState;
 import com.faforever.iceadapter.model.PeerSnapshot;
 import com.faforever.iceadapter.model.Version;
+import com.faforever.iceadapter.port.AdapterControl;
 import com.faforever.iceadapter.port.AdapterObserver;
-import com.faforever.iceadapter.port.AdapterObservers;
-import java.io.IOException;
-import java.util.Comparator;
-import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import javafx.application.Application;
-import javafx.application.Platform;
-import javafx.beans.property.SimpleBooleanProperty;
-import javafx.beans.property.SimpleIntegerProperty;
-import javafx.beans.property.SimpleStringProperty;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
-import javafx.fxml.FXMLLoader;
-import javafx.scene.Parent;
-import javafx.scene.Scene;
-import javafx.scene.image.Image;
-import javafx.stage.Stage;
-import lombok.AllArgsConstructor;
-import lombok.NoArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.jetbrains.annotations.NotNull;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.concurrent.Executor;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSeparator;
+import javax.swing.JTable;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.WindowConstants;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableCellRenderer;
 
-@Slf4j
-public class DebugWindow extends Application implements AdapterObserver {
-    public static CompletableFuture<DebugWindow> INSTANCE = new CompletableFuture<>();
+/** The debug window: the adapter's ports and servers, and one table row per peer. Only used on the Swing thread. */
+final class DebugWindow implements AdapterObserver {
 
-    private Parent root;
-    private Scene scene;
-    private DebugWindowController controller;
-    private Stage stage;
+    private static final int[] COLUMN_WIDTHS = {40, 150, 90, 90, 70, 70, 100, 100, 100, 100, 100, 120};
 
-    private static final int WIDTH = 1200;
-    private static final int HEIGHT = 700;
+    private final AdapterControl control;
+    private final AdapterStatus status;
+    private final JFrame frame;
+    private final PeerTableModel peers = new PeerTableModel();
+    private final JLabel rpcServer = new JLabel();
+    private final JLabel rpcClient = new JLabel();
+    private final JLabel gpgnetServer = new JLabel();
+    private final JLabel gpgnetClient = new JLabel();
+    private final JLabel gameState = new JLabel();
 
-    private final ObservableList<DebugPeer> peers = FXCollections.observableArrayList();
+    DebugWindow(AdapterConfig config, AdapterControl control, AdapterStatus status, Executor executor) {
+        this.control = control;
+        this.status = status;
 
-    @Override
-    public void start(Stage stage) {
-        INSTANCE = CompletableFuture.completedFuture(this);
-        AdapterObservers.register(this);
+        JButton close = new JButton("CLOSE ADAPTER. This will disconnect you from the game!");
+        close.setFocusable(false);
+        close.addActionListener(e -> executor.execute(() -> control.stop(337)));
 
-        this.stage = stage;
-        stage.getIcons().add(new Image("https://faforever.com/images/faf-logo.png"));
+        JPanel top = new JPanel();
+        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+        top.add(row(close));
+        top.add(row(
+                new JLabel("Version: " + Version.get()),
+                new JLabel("User: %s(%d)".formatted(config.login(), config.id())),
+                new JLabel("RPC_PORT: " + config.rpcPort()),
+                new JLabel("GPGNET_PORT: " + config.gpgnetPort()),
+                new JLabel("LOBBY_PORT: " + config.lobbyPort())));
+        top.add(new JSeparator());
+        top.add(row(
+                rpcServer, rpcClient, new JSeparator(SwingConstants.VERTICAL), gpgnetServer, gpgnetClient, gameState));
+        top.add(new JSeparator());
+        top.add(Box.createVerticalStrut(20));
 
-        try {
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/debugWindow.fxml"));
-            root = loader.load();
-
-            controller = loader.getController();
-            controller.peerTable.setItems(peers);
-
-        } catch (IOException e) {
-            log.error("Could not load debugger window fxml", e);
+        JTable table = new JTable(peers);
+        table.setFillsViewportHeight(true);
+        table.setRowHeight(table.getRowHeight() + 8);
+        for (int i = 0; i < COLUMN_WIDTHS.length; i++) {
+            table.getColumnModel().getColumn(i).setPreferredWidth(COLUMN_WIDTHS[i]);
         }
-
-        setUserAgentStylesheet(STYLESHEET_MODENA);
-
-        scene = new Scene(root, WIDTH, HEIGHT);
-
-        stage.setScene(scene);
-        stage.setTitle("FAF ICE adapter - Debugger - Build: %s".formatted(Version.get()));
-
-        if (Debug.showDebugWindow()) {
-            CompletableFuture.runAsync(
-                    () -> runOnUIThread(stage::show), Debug.executor().after(Debug.delayUiMs(), TimeUnit.MILLISECONDS));
+        // Thin lines between rows and columns, which macOS's look leaves out by default
+        table.setShowGrid(true);
+        table.setGridColor(new Color(0xD0D0D0));
+        table.setIntercellSpacing(new Dimension(1, 1));
+        // Text left aligned, numbers right aligned, with a little room to the lines either way
+        table.setDefaultRenderer(Object.class, cellRenderer(SwingConstants.LEFT));
+        for (int i = 0; i < peers.getColumnCount(); i++) {
+            if (PeerTableModel.isNumeric(i)) {
+                table.getColumnModel().getColumn(i).setCellRenderer(cellRenderer(SwingConstants.RIGHT));
+            }
         }
-
-        log.info("Created debug window.");
-
-        if (Debug.showInfoWindowOnStart()) {
-            CompletableFuture.runAsync(
-                    () -> runOnUIThread(DebugWindow::showOrCreateInfoWindow),
-                    Debug.executor().after(Debug.delayUiMs(), TimeUnit.MILLISECONDS));
-        }
-    }
-
-    /** Shows the info window in this running user interface, creating it unless it exists. */
-    public void openInfoWindow() {
-        runOnUIThread(DebugWindow::showOrCreateInfoWindow);
-    }
-
-    /**
-     * On the UI thread: shows the info window, or creates it if there is none yet. Every way to the info window comes
-     * here, so a request during the startup delay and the delayed start itself do not open two windows.
-     */
-    private static void showOrCreateInfoWindow() {
-        if (InfoWindow.INSTANCE != null) {
-            InfoWindow.INSTANCE.show();
-        } else {
-            new InfoWindow().init();
-        }
-    }
-
-    public void showWindow() {
-        runOnUIThread(() -> {
-            stage.show();
-            initStaticVariables();
-            initPeers();
-        });
-    }
-
-    @Override
-    public void startupComplete() {
-        initStaticVariables();
-    }
-
-    public void initStaticVariables() {
-        runOnUIThread(() -> {
-            controller.versionLabel.setText("Version: %s".formatted(Version.get()));
-            AdapterConfig config = Debug.config();
-            controller.userLabel.setText("User: %s(%d)".formatted(config.login(), config.id()));
-            controller.rpcPortLabel.setText("RPC_PORT: %d".formatted(config.rpcPort()));
-            controller.gpgnetPortLabel.setText("GPGNET_PORT: %d".formatted(config.gpgnetPort()));
-            controller.lobbyPortLabel.setText("LOBBY_PORT: %d".formatted(config.lobbyPort()));
-        });
-    }
-
-    public void initPeers() {
-        runOnUIThread(() -> {
-            synchronized (peers) {
-                peers.clear();
-                for (PeerSnapshot snapshot : Debug.control().peerSnapshots()) {
-                    DebugPeer p = new DebugPeer(snapshot);
-                    p.stateChangedUpdate(snapshot);
-                    p.connectivityUpdate(snapshot);
-                    peers.add(p);
+        table.getColumnModel().getColumn(PeerTableModel.RECONNECT_COLUMN).setCellRenderer(new ButtonRenderer());
+        table.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                int row = table.rowAtPoint(e.getPoint());
+                int column = table.columnAtPoint(e.getPoint());
+                if (row >= 0 && table.convertColumnIndexToModel(column) == PeerTableModel.RECONNECT_COLUMN) {
+                    int id = peers.idAt(table.convertRowIndexToModel(row));
+                    executor.execute(() -> control.reconnectToPeer(id));
                 }
-                peers.sort(DebugPeer::compareTo);
             }
         });
+
+        JPanel content = new JPanel(new BorderLayout());
+        content.add(top, BorderLayout.NORTH);
+        content.add(new JScrollPane(table), BorderLayout.CENTER);
+
+        frame = new JFrame("FAF ICE adapter - Debugger - Build: %s".formatted(Version.get()));
+        frame.setIconImages(Windows.icons());
+        frame.setDefaultCloseOperation(WindowConstants.HIDE_ON_CLOSE);
+        frame.setContentPane(content);
+        frame.setSize(1200, 700);
+        frame.setLocationByPlatform(true);
+
+        status.onChange(() -> SwingUtilities.invokeLater(this::showStatus));
+        showStatus();
     }
 
-    @Override
-    public void rpcStarted(CompletableFuture<String> clientAddress) {
-        runOnUIThread(() -> {
-            controller.rpcServerStatus.setText("RPCServer: started");
-        });
-        clientAddress.thenAccept(address -> runOnUIThread(() -> {
-            controller.rpcClientStatus.setText("RPCClient: %s".formatted(address));
-        }));
+    /** Shows the window with the peers as they are now. */
+    void show() {
+        peers.setPeers(control.peerSnapshots());
+        showStatus();
+        frame.setVisible(true);
+        frame.toFront();
     }
 
-    @Override
-    public void gpgnetStarted() {
-        runOnUIThread(() -> {
-            controller.gpgnetServerStatus.setText("GPGNetServer: started");
-        });
-    }
-
-    @Override
-    public void gpgnetConnectedDisconnected(boolean connected, GameState gameState) {
-        runOnUIThread(() -> {
-            controller.gpgnetServerStatus.setText("GPGNetClient: %s".formatted(connected ? "connected" : "-"));
-            showGameState(gameState == null ? "-" : gameState.getName());
-        });
-    }
-
-    @Override
-    public void gameStateChanged(GameState gameState, GameState currentGameState) {
-        // Show the current client's state, not the reported one: a replaced client may still report its last state.
-        runOnUIThread(() -> showGameState(currentGameState == null ? "-" : currentGameState.getName()));
-    }
-
-    private void showGameState(String gameState) {
-        controller.gameState.setText(String.format("GameState: %s", gameState));
+    private void showStatus() {
+        AdapterStatus.Snapshot s = status.snapshot();
+        rpcServer.setText("RPCServer: " + (s.rpcStarted() ? "started" : "new"));
+        rpcClient.setText("RPCClient: " + (s.rpcClient() == null ? "-" : s.rpcClient()));
+        gpgnetServer.setText("GPGNetServer: " + (s.gpgnetStarted() ? "started" : "new"));
+        gpgnetClient.setText("GPGNetClient: " + (s.gameConnected() ? "connected" : "-"));
+        gameState.setText("GameState: " + (s.gameState() == null ? "-" : s.gameState()));
     }
 
     @Override
     public void connectToPeer(int id, String login, boolean localOffer) {
-        runOnUIThread(() -> {
-            synchronized (peers) {
-                peers.add(new DebugPeer(id, login, localOffer)); // Might callback into jfx
-                peers.sort(DebugPeer::compareTo);
-            }
-        });
+        SwingUtilities.invokeLater(() -> peers.add(id, login, localOffer));
     }
 
     @Override
     public void disconnectFromPeer(int id) {
-        runOnUIThread(() -> {
-            synchronized (peers) {
-                peers.removeIf(peer -> peer.id.get() == id); // Might callback into jfx
-                peers.sort(DebugPeer::compareTo);
-            }
-        });
+        SwingUtilities.invokeLater(() -> peers.remove(id));
     }
 
     @Override
     public void peerStateChanged(PeerSnapshot peer) {
-        runOnUIThread(() -> {
-            synchronized (peers) {
-                peers.stream().filter(p -> p.id.get() == peer.remoteId()).forEach(p -> {
-                    p.stateChangedUpdate(peer);
-                });
-            }
-        });
+        SwingUtilities.invokeLater(() -> peers.update(peer));
     }
 
     @Override
     public void peerConnectivityUpdate(PeerSnapshot peer) {
-        runOnUIThread(() -> {
-            synchronized (peers) {
-                peers.stream().filter(p -> p.id.get() == peer.remoteId()).forEach(p -> {
-                    p.connectivityUpdate(peer);
-                });
+        SwingUtilities.invokeLater(() -> peers.update(peer));
+    }
+
+    private static DefaultTableCellRenderer cellRenderer(int alignment) {
+        DefaultTableCellRenderer renderer = new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(
+                    JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
+                super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+                setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
+                return this;
             }
-        });
+        };
+        renderer.setHorizontalAlignment(alignment);
+        return renderer;
     }
 
-    private void runOnUIThread(Runnable runnable) {
-        if (Platform.isFxApplicationThread()) {
-            runnable.run();
-        } else {
-            Platform.runLater(runnable);
+    /** A row of components, left aligned with 25 px between them, as the window's header lines. */
+    private static JPanel row(Component... components) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 25, 0)) {
+            // As high as its content is now, not when it was built: the status labels get their text later.
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
+        row.setBorder(BorderFactory.createEmptyBorder(5, 0, 5, 5));
+        for (Component component : components) {
+            row.add(component);
         }
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return row;
     }
 
-    public static void launchApplication() {
-        launch(DebugWindow.class, null);
-    }
-
-    @NoArgsConstructor
-    @AllArgsConstructor
-    // @Getter //PropertyValueFactory will attempt to access fieldNameProperty(), then getFieldName() (expecting value,
-    // not property) and then isFieldName() methods
-    public static class DebugPeer implements Comparable<DebugPeer> {
-        public SimpleIntegerProperty id = new SimpleIntegerProperty(-1);
-        public SimpleStringProperty login = new SimpleStringProperty("");
-        public SimpleBooleanProperty localOffer = new SimpleBooleanProperty(false);
-        public SimpleBooleanProperty connected = new SimpleBooleanProperty(false);
-        public SimpleStringProperty state = new SimpleStringProperty("");
-        public SimpleIntegerProperty averageRtt = new SimpleIntegerProperty(-1);
-        public SimpleIntegerProperty lastReceived = new SimpleIntegerProperty(-1);
-        public SimpleIntegerProperty echosReceived = new SimpleIntegerProperty(-1);
-        public SimpleIntegerProperty invalidEchosReceived = new SimpleIntegerProperty(-1);
-        public SimpleStringProperty localCandidate = new SimpleStringProperty("");
-        public SimpleStringProperty remoteCandidate = new SimpleStringProperty("");
-
-        public DebugPeer(PeerSnapshot peer) {
-            this(peer.remoteId(), peer.remoteLogin(), peer.localOffer());
-        }
-
-        public DebugPeer(int id, String login, boolean localOffer) {
-            this.id.set(id);
-            this.login.set(login);
-            this.localOffer.set(localOffer);
-        }
-
-        public int getId() {
-            return id.get();
-        }
-
-        public SimpleIntegerProperty idProperty() {
-            return id;
-        }
-
-        public String getLogin() {
-            return login.get();
-        }
-
-        public SimpleStringProperty loginProperty() {
-            return login;
-        }
-
-        public boolean isLocalOffer() {
-            return localOffer.get();
-        }
-
-        public SimpleBooleanProperty localOfferProperty() {
-            return localOffer;
-        }
-
-        public boolean isConnected() {
-            return connected.get();
-        }
-
-        public SimpleBooleanProperty connectedProperty() {
-            return connected;
-        }
-
-        public String getState() {
-            return state.get();
-        }
-
-        public SimpleStringProperty stateProperty() {
-            return state;
-        }
-
-        public double getAverageRtt() {
-            return averageRtt.get();
-        }
-
-        public SimpleIntegerProperty averageRttProperty() {
-            return averageRtt;
-        }
-
-        public int getLastReceived() {
-            return lastReceived.get();
-        }
-
-        public SimpleIntegerProperty lastReceivedProperty() {
-            return lastReceived;
-        }
-
-        public int getEchosReceived() {
-            return echosReceived.get();
-        }
-
-        public int getInvalidEchosReceived() {
-            return invalidEchosReceived.get();
-        }
-
-        public SimpleIntegerProperty echosReceivedProperty() {
-            return echosReceived;
-        }
-
-        public SimpleIntegerProperty invalidEchosReceivedProperty() {
-            return invalidEchosReceived;
-        }
-
-        public String getLocalCandidate() {
-            return localCandidate.get();
-        }
-
-        public SimpleStringProperty localCandidateProperty() {
-            return localCandidate;
-        }
-
-        public String getRemoteCandidate() {
-            return remoteCandidate.get();
-        }
-
-        public SimpleStringProperty remoteCandidateProperty() {
-            return remoteCandidate;
-        }
-
-        public void stateChangedUpdate(PeerSnapshot peer) {
-            connected.set(peer.connected());
-            state.set(peer.iceState().getMessage());
-            localCandidate.set(Optional.ofNullable(peer.localCandidateType())
-                    .map(Object::toString)
-                    .orElse(""));
-            remoteCandidate.set(Optional.ofNullable(peer.remoteCandidateType())
-                    .map(Object::toString)
-                    .orElse(""));
-        }
-
-        public void connectivityUpdate(PeerSnapshot peer) {
-            averageRtt.set((int) peer.averageRttMillis());
-            lastReceived.set((int) (System.currentTimeMillis() - peer.lastEchoAnswerAtMillis()));
-            echosReceived.set((int) peer.echoesReceived());
-        }
+    /** Draws the reconnect cells as buttons; the table's mouse listener does the click. */
+    private static final class ButtonRenderer implements TableCellRenderer {
+        private final JButton button = new JButton();
 
         @Override
-        public int compareTo(@NotNull DebugPeer o) {
-            return Comparator.comparingLong(DebugPeer::getId).compare(this, o);
+        public Component getTableCellRendererComponent(
+                JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
+            button.setText(String.valueOf(value));
+            return button;
         }
     }
 }
