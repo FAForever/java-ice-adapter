@@ -20,8 +20,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
  * ({@code --access-token}, {@code --icebreaker-base-url}) that it has to ignore. Change it here only together with
  * the client.
  *
- * <p>Like the client, it sets no logback configuration, so the adapter logs with its own. The client also puts its
- * JavaFX jars on the class path; the adapter does not use them, so the test leaves them out.
+ * <p>Like the client, it sets no logback configuration, so the adapter logs with its own.
  *
  * <p>The test adds only what keeps it off the network and off the screen: {@code --telemetry-server} on a local
  * port nobody listens on (the client leaves the default, FAF's telemetry server), and {@code java.awt.headless}.
