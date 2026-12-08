@@ -168,6 +168,14 @@ final class IceAdapterProcess implements AutoCloseable {
         // Nothing listens here, so telemetry fails fast and the run stays off the network.
         int telemetryPort = ManagedProcess.freeTcpPort();
 
+        // An adapter asked for its windows gets the display, and the JavaFX jars the client puts next to it.
+        boolean onScreen = extraOptions.contains("--debug-window") || extraOptions.contains("--info-window");
+        String classpath = IntegrationTestSupport.iceAdapterJar().toString();
+        String clientJavafx = System.getProperty("clientJavafx.classpath", "");
+        if (onScreen && !clientJavafx.isBlank()) {
+            classpath += java.io.File.pathSeparator + clientJavafx;
+        }
+
         List<String> command = new ArrayList<>(List.of(
                 // A flight recording of lock waits, parked threads and every exception thrown, caught or not. Its
                 // repository is next to the log, so even an adapter killed with SIGKILL leaves the recording up to
@@ -181,11 +189,11 @@ final class IceAdapterProcess implements AutoCloseable {
                 "-XX:+UseZGC",
                 "-Xms128m",
                 "-Xmx512m",
-                "-Djava.awt.headless=true",
+                "-Djava.awt.headless=" + !onScreen,
                 "-Dlogback.configurationFile=" + logbackConfig.toUri(),
                 // As the FAF client starts it, not with -jar: the client names com.faforever.iceadapter.IceAdapter
                 "-cp",
-                IntegrationTestSupport.iceAdapterJar().toString(),
+                classpath,
                 "com.faforever.iceadapter.IceAdapter",
                 "--id=" + playerId,
                 "--login=" + login,

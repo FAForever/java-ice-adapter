@@ -115,9 +115,12 @@ def testPlatformJavafx = {
     return arm ? "linux-aarch64" : "linux"
 }()
 
+// The JavaFX version the client ships (gradle.properties); -PclientJavafxVersion=N tries another.
+def clientJavafxVersion = providers.gradleProperty("clientJavafxVersion").get()
+
 dependencies {
     ["base", "controls", "graphics", "fxml", "web", "media"].each { module ->
-        clientJavafx("org.openjfx:javafx-${module}:${javafxVersion}:${testPlatformJavafx}")
+        clientJavafx("org.openjfx:javafx-${module}:${clientJavafxVersion}:${testPlatformJavafx}")
     }
 }
 
@@ -256,7 +259,25 @@ def registerIntegrationTest = { String taskName, String taskDescription, Closure
     }
 }
 
-registerIntegrationTest("integrationTest", "Runs the adapter jar against faf-test-harness mock games.") { it.excludeTags("turn", "large-lobby", "netlab") }
+registerIntegrationTest("integrationTest", "Runs the adapter jar against faf-test-harness mock games.") { it.excludeTags("turn", "large-lobby", "netlab", "ui") }
+
+// Not a test: opens the adapter's windows on a lobby of mock games, to look at them (UiPlaygroundIT). Uses the -nojfx
+// jar with the JavaFX jars of this platform next to it, as the client does: the default jar bundles Linux's JavaFX.
+// -Pui.minutes=N keeps the windows open for N minutes afterwards (default 10), -Pui.stepSeconds=N sets the pause per
+// step (default 8).
+registerIntegrationTest("uiPlayground", "Opens the adapter's windows on a lobby of mock games.") { it.includeTags("ui") }
+tasks.named("uiPlayground") {
+    doFirst {
+        if (javafxClasspath != "compileOnly") {
+            throw new GradleException("Run it on the -nojfx jar: ./gradlew -PjavafxClasspath=compileOnly uiPlayground")
+        }
+    }
+    ["ui.minutes", "ui.stepSeconds"].each { name ->
+        providers.gradleProperty(name).orNull?.with { systemProperty(name, it) }
+    }
+    outputs.upToDateWhen { false }
+    testLogging.showStandardStreams = true
+}
 
 // Needs Docker: starts a coturn container and forces all traffic through it. Kept apart from integrationTest
 // because Windows and macOS CI runners cannot run Linux containers.

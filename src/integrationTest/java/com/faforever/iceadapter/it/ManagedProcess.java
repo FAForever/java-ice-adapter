@@ -281,6 +281,10 @@ class ManagedProcess implements AutoCloseable {
         return process.isAlive();
     }
 
+    long pid() {
+        return process.pid();
+    }
+
     /** The exit code of a process that has exited. */
     int exitValue() {
         return process.exitValue();
