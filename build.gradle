@@ -78,32 +78,6 @@ dependencies {
     integrationTestImplementation("com.fasterxml.jackson.core:jackson-databind")
 }
 
-// The FAF client puts its own JavaFX jars on the class path next to the adapter jar, which no longer uses them;
-// ClientCommandLineIT and UiPlaygroundIT do the same with these, for the platform the tests run on.
-configurations {
-    clientJavafx {
-        canBeConsumed = false
-        transitive = false
-    }
-}
-
-def testPlatformJavafx = {
-    def os = System.getProperty("os.name").toLowerCase()
-    def arm = System.getProperty("os.arch") in ["aarch64", "arm64"]
-    if (os.contains("win")) return "win"
-    if (os.contains("mac")) return arm ? "mac-aarch64" : "mac"
-    return arm ? "linux-aarch64" : "linux"
-}()
-
-// The JavaFX version the client ships (gradle.properties); -PclientJavafxVersion=N tries another.
-def clientJavafxVersion = providers.gradleProperty("clientJavafxVersion").get()
-
-dependencies {
-    ["base", "controls", "graphics", "fxml", "web", "media"].each { module ->
-        clientJavafx("org.openjfx:javafx-${module}:${clientJavafxVersion}:${testPlatformJavafx}")
-    }
-}
-
 def mockGameJar = layout.buildDirectory.file("test-harness/mock-game-${fafTestHarnessVersion}-all.jar")
 
 tasks.register("downloadMockGame") {
@@ -218,8 +192,6 @@ def registerIntegrationTest = { String taskName, String taskDescription, Closure
         dependsOn(tasks.named("shadowJar"), tasks.named("downloadMockGame"))
         inputs.file(tasks.named("shadowJar").flatMap { it.archiveFile })
         inputs.file(mockGameJar)
-        def clientJavafx = configurations.clientJavafx
-        inputs.files(clientJavafx)
 
         def logDir = layout.buildDirectory.dir("integration-test-logs")
         outputs.dir(logDir)
@@ -229,7 +201,6 @@ def registerIntegrationTest = { String taskName, String taskDescription, Closure
             started = System.currentTimeMillis() - 1000
             systemProperty("iceAdapter.jar", tasks.shadowJar.archiveFile.get().asFile.absolutePath)
             systemProperty("mockGame.jar", mockGameJar.get().asFile.absolutePath)
-            systemProperty("clientJavafx.classpath", clientJavafx.files.collect { it.absolutePath }.join(File.pathSeparator))
             systemProperty("integrationTest.logDir", logDir.get().asFile.absolutePath)
         }
         testLogging {
