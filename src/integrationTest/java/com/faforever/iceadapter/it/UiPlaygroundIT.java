@@ -157,13 +157,27 @@ class UiPlaygroundIT {
         }
     }
 
+    /** Runs {@code command}, gives it 30 s, and returns its output. Its output goes to a file, so a command that
+     * hangs with it open still runs into the timeout. */
     private static String run(String... command) throws Exception {
-        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        if (!process.waitFor(30, TimeUnit.SECONDS) || process.exitValue() != 0) {
-            throw new IllegalStateException(String.join(" ", command) + " failed: " + output);
+        Path outputFile = Files.createTempFile("ui-playground", ".out");
+        Process process = new ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .redirectOutput(outputFile.toFile())
+                .start();
+        try {
+            boolean finished = process.waitFor(30, TimeUnit.SECONDS);
+            String output = Files.readString(outputFile, StandardCharsets.UTF_8);
+            if (!finished || process.exitValue() != 0) {
+                throw new IllegalStateException(String.join(" ", command)
+                        + (finished ? " failed: " : " did not finish within 30 s: ")
+                        + output);
+            }
+            return output;
+        } finally {
+            process.destroyForcibly();
+            Files.deleteIfExists(outputFile);
         }
-        return output;
     }
 
     private static void log(String message) {

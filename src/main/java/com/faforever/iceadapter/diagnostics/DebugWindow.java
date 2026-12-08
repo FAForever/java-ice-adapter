@@ -10,19 +10,26 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.concurrent.Executor;
+import javax.swing.AbstractAction;
+import javax.swing.Action;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.InputMap;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSeparator;
 import javax.swing.JTable;
+import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
@@ -85,14 +92,26 @@ final class DebugWindow implements AdapterObserver {
             }
         }
         table.getColumnModel().getColumn(PeerTableModel.RECONNECT_COLUMN).setCellRenderer(new ButtonRenderer());
+        // The reconnect cells only paint a button: a left click, or Space on the cell, does the reconnect.
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                int row = table.rowAtPoint(e.getPoint());
-                int column = table.columnAtPoint(e.getPoint());
-                if (row >= 0 && table.convertColumnIndexToModel(column) == PeerTableModel.RECONNECT_COLUMN) {
-                    int id = peers.idAt(table.convertRowIndexToModel(row));
-                    executor.execute(() -> control.reconnectToPeer(id));
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    reconnectAt(table, table.rowAtPoint(e.getPoint()), table.columnAtPoint(e.getPoint()), executor);
+                }
+            }
+        });
+        InputMap keys = table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+        KeyStroke space = KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0);
+        Action spaceElsewhere = table.getActionMap().get(keys.get(space));
+        keys.put(space, "reconnectOrSelect");
+        table.getActionMap().put("reconnectOrSelect", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                int row = table.getSelectionModel().getLeadSelectionIndex();
+                int column = table.getColumnModel().getSelectionModel().getLeadSelectionIndex();
+                if (!reconnectAt(table, row, column, executor) && spaceElsewhere != null) {
+                    spaceElsewhere.actionPerformed(e);
                 }
             }
         });
@@ -110,6 +129,16 @@ final class DebugWindow implements AdapterObserver {
 
         status.onChange(() -> SwingUtilities.invokeLater(this::showStatus));
         showStatus();
+    }
+
+    /** Reconnects the peer in {@code row} if the cell is a reconnect button; whether it was one. */
+    private boolean reconnectAt(JTable table, int row, int column, Executor executor) {
+        if (row < 0 || column < 0 || table.convertColumnIndexToModel(column) != PeerTableModel.RECONNECT_COLUMN) {
+            return false;
+        }
+        int id = peers.idAt(table.convertRowIndexToModel(row));
+        executor.execute(() -> control.reconnectToPeer(id));
+        return true;
     }
 
     /** Shows the window with the peers as they are now. */
