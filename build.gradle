@@ -40,22 +40,6 @@ dependencies {
     implementation(platform("com.fasterxml.jackson:jackson-bom:$jacksonVersion"))
     implementation("com.fasterxml.jackson.core:jackson-databind")
     implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
-
-    if(javafxClasspath == "compileOnly") {
-        compileOnly("org.openjfx:javafx-base:${javafxVersion}:${javafxPlatform}")
-        compileOnly("org.openjfx:javafx-controls:${javafxVersion}:${javafxPlatform}")
-        compileOnly("org.openjfx:javafx-graphics:${javafxVersion}:${javafxPlatform}")
-        compileOnly("org.openjfx:javafx-fxml:${javafxVersion}:${javafxPlatform}")
-        compileOnly("org.openjfx:javafx-web:${javafxVersion}:${javafxPlatform}")
-        compileOnly("org.openjfx:javafx-media:${javafxVersion}:${javafxPlatform}")
-    } else {
-        implementation("org.openjfx:javafx-base:${javafxVersion}:${javafxPlatform}")
-        implementation("org.openjfx:javafx-controls:${javafxVersion}:${javafxPlatform}")
-        implementation("org.openjfx:javafx-graphics:${javafxVersion}:${javafxPlatform}")
-        implementation("org.openjfx:javafx-fxml:${javafxVersion}:${javafxPlatform}")
-        implementation("org.openjfx:javafx-web:${javafxVersion}:${javafxPlatform}")
-        implementation("org.openjfx:javafx-media:${javafxVersion}:${javafxPlatform}")
-    }
 }
 
 // Only the shadow jar is shipped; the thin jar would otherwise match the release upload glob.
@@ -64,12 +48,8 @@ tasks.named("jar") {
 }
 
 shadowJar {
-    def plattformSuffix = javafxPlatform
-    if(javafxClasspath == "compileOnly") {
-        plattformSuffix = "nojfx"
-    }
-
-    getArchiveFileName().set("faf-ice-adapter-${version}-${plattformSuffix}.jar")
+    // One jar for every platform: the windows use Swing, which is part of the JDK.
+    getArchiveFileName().set("faf-ice-adapter-${version}.jar")
     manifest {
         // Implementation-Version is what the adapter logs as its version
         attributes 'Main-Class': 'com.faforever.iceadapter.app.Main',
@@ -96,29 +76,6 @@ dependencies {
     integrationTestImplementation("org.assertj:assertj-core:3.25.3")
     integrationTestImplementation(platform("com.fasterxml.jackson:jackson-bom:$jacksonVersion"))
     integrationTestImplementation("com.fasterxml.jackson.core:jackson-databind")
-}
-
-// The FAF client puts its own JavaFX jars on the class path next to the -nojfx adapter jar; ClientCommandLineIT
-// does the same with these, for the platform the tests run on.
-configurations {
-    clientJavafx {
-        canBeConsumed = false
-        transitive = false
-    }
-}
-
-def testPlatformJavafx = {
-    def os = System.getProperty("os.name").toLowerCase()
-    def arm = System.getProperty("os.arch") in ["aarch64", "arm64"]
-    if (os.contains("win")) return "win"
-    if (os.contains("mac")) return arm ? "mac-aarch64" : "mac"
-    return arm ? "linux-aarch64" : "linux"
-}()
-
-dependencies {
-    ["base", "controls", "graphics", "fxml", "web", "media"].each { module ->
-        clientJavafx("org.openjfx:javafx-${module}:${javafxVersion}:${testPlatformJavafx}")
-    }
 }
 
 def mockGameJar = layout.buildDirectory.file("test-harness/mock-game-${fafTestHarnessVersion}-all.jar")
@@ -235,8 +192,6 @@ def registerIntegrationTest = { String taskName, String taskDescription, Closure
         dependsOn(tasks.named("shadowJar"), tasks.named("downloadMockGame"))
         inputs.file(tasks.named("shadowJar").flatMap { it.archiveFile })
         inputs.file(mockGameJar)
-        def clientJavafx = configurations.clientJavafx
-        inputs.files(clientJavafx)
 
         def logDir = layout.buildDirectory.dir("integration-test-logs")
         outputs.dir(logDir)
@@ -246,7 +201,6 @@ def registerIntegrationTest = { String taskName, String taskDescription, Closure
             started = System.currentTimeMillis() - 1000
             systemProperty("iceAdapter.jar", tasks.shadowJar.archiveFile.get().asFile.absolutePath)
             systemProperty("mockGame.jar", mockGameJar.get().asFile.absolutePath)
-            systemProperty("clientJavafx.classpath", clientJavafx.files.collect { it.absolutePath }.join(File.pathSeparator))
             systemProperty("integrationTest.logDir", logDir.get().asFile.absolutePath)
         }
         testLogging {
@@ -256,7 +210,19 @@ def registerIntegrationTest = { String taskName, String taskDescription, Closure
     }
 }
 
-registerIntegrationTest("integrationTest", "Runs the adapter jar against faf-test-harness mock games.") { it.excludeTags("turn", "large-lobby", "netlab") }
+registerIntegrationTest("integrationTest", "Runs the adapter jar against faf-test-harness mock games.") { it.excludeTags("turn", "large-lobby", "netlab", "ui") }
+
+// Not a test: opens the adapter's windows on a lobby of mock games, to look at them (UiPlaygroundIT).
+// -Pui.minutes=N keeps the windows open for N minutes afterwards (default 10), -Pui.stepSeconds=N sets the pause per
+// step (default 8).
+registerIntegrationTest("uiPlayground", "Opens the adapter's windows on a lobby of mock games.") { it.includeTags("ui") }
+tasks.named("uiPlayground") {
+    ["ui.minutes", "ui.stepSeconds"].each { name ->
+        providers.gradleProperty(name).orNull?.with { systemProperty(name, it) }
+    }
+    outputs.upToDateWhen { false }
+    testLogging.showStandardStreams = true
+}
 
 // Needs Docker: starts a coturn container and forces all traffic through it. Kept apart from integrationTest
 // because Windows and macOS CI runners cannot run Linux containers.
