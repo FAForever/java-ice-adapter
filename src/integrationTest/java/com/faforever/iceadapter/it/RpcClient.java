@@ -132,7 +132,9 @@ final class RpcClient implements AutoCloseable {
 
     /** Calls {@code status}, which the adapter returns as a JSON document inside a string. */
     JsonNode status() throws Exception {
-        return MAPPER.readTree(call("status").asText());
+        JsonNode result = call("status");
+        // The jar answers with the status as a JSON string, juice-ice-adapter with the object itself.
+        return result.isTextual() ? MAPPER.readTree(result.asText()) : result;
     }
 
     private void readLoop() {

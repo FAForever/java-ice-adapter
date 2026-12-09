@@ -99,7 +99,12 @@ final class RpcRelaySignalling implements Signalling {
                     return;
                 }
                 try {
-                    target.adapter().rpc.call("iceMsg", from.id(), message.payload());
+                    // juice-ice-adapter (ICE_IT_ADAPTER_BINARY) only takes the message as a JSON object, the jar as a
+                    // string.
+                    Object payload = System.getenv("ICE_IT_ADAPTER_BINARY") == null
+                            ? message.payload()
+                            : new com.fasterxml.jackson.databind.ObjectMapper().readTree(message.payload());
+                    target.adapter().rpc.call("iceMsg", from.id(), payload);
                 } catch (Exception e) {
                     if (target.adapter().process.isAlive() && !detaching) {
                         failures.add(new IllegalStateException(

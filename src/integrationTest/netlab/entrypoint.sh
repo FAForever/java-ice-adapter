@@ -28,7 +28,7 @@ ICE_IT_NETLAB=1 ./gradlew --no-daemon "${NETLAB_TASK:-netlabIntegrationTest}" "$
 
 rm -rf /out/integration-test-logs /out/integration-test-failures /out/test-results
 mkdir -p /out
-for dir in integration-test-logs integration-test-failures test-results/netlabIntegrationTest; do
+for dir in integration-test-logs integration-test-failures test-results/${NETLAB_TASK:-netlabIntegrationTest}; do
     if [ -d "build/$dir" ]; then
         mkdir -p "/out/$(dirname "$dir")"
         cp -a "build/$dir" "/out/$dir"

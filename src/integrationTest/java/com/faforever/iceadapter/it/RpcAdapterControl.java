@@ -64,7 +64,12 @@ final class RpcAdapterControl implements AdapterControl {
             }
             // params: localPlayerId, remotePlayerId, msg
             case "onIceMsg" ->
-                new AdapterEvent.IceMessage(params.get(1).asInt(), params.get(2).asText());
+                new AdapterEvent.IceMessage(
+                        params.get(1).asInt(),
+                        // The jar sends the message as a JSON string, juice-ice-adapter as the object itself.
+                        params.get(2).isTextual()
+                                ? params.get(2).asText()
+                                : params.get(2).toString());
             default -> new AdapterEvent.Other(notification.method(), params);
         };
     }

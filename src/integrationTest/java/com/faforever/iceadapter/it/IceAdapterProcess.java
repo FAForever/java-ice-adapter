@@ -199,6 +199,34 @@ final class IceAdapterProcess implements AutoCloseable {
                 "--telemetry-server=ws://127.0.0.1:" + telemetryPort));
         command.addAll(extraOptions);
 
+        String binary = System.getenv("ICE_IT_ADAPTER_BINARY");
+        if (binary != null && !binary.isBlank()) {
+            // A native adapter (e.g. juice-ice-adapter) in place of the jar: no JVM options, and "--key value"
+            // instead of "--key=value".
+            List<String> nativeCommand = new ArrayList<>(launcher);
+            nativeCommand.add(binary);
+            boolean adapterArgs = false;
+            for (String arg : command) {
+                if (arg.equals("com.faforever.iceadapter.IceAdapter")) {
+                    adapterArgs = true;
+                } else if (adapterArgs) {
+                    String translated = arg.equals("--force-turn-relay") ? "--force-relay" : arg;
+                    int eq = translated.indexOf('=');
+                    if (translated.startsWith("--") && eq > 0) {
+                        nativeCommand.add(translated.substring(0, eq));
+                        nativeCommand.add(translated.substring(eq + 1));
+                    } else {
+                        nativeCommand.add(translated);
+                    }
+                }
+            }
+            return ManagedProcess.command(
+                    "ice-adapter-" + login,
+                    nativeCommand,
+                    environment(logDir.resolve("ice-adapter-" + login), extraEnvironment),
+                    logDir);
+        }
+
         return new ManagedProcess(
                 "ice-adapter-" + login,
                 launcher,

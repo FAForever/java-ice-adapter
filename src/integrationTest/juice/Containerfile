@@ -1,0 +1,6 @@
+# The netlab image plus the amd64 loader and libs, so an x86-64 adapter runs under qemu-user (binfmt) beside native JVMs.
+FROM --platform=linux/amd64 docker.io/library/ubuntu:24.04 AS amd64
+FROM faf-ice-adapter-netlab
+COPY --from=amd64 /usr/lib/x86_64-linux-gnu/ /usr/lib/x86_64-linux-gnu/
+COPY --from=amd64 /usr/lib64/ /usr/lib64/
+RUN ln -sfn usr/lib64 /lib64 2>/dev/null || true
