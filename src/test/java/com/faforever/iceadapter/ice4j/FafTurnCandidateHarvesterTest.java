@@ -9,7 +9,7 @@ import org.ice4j.message.Request;
 import org.ice4j.message.Response;
 import org.junit.jupiter.api.Test;
 
-class GuardedTurnCandidateHarvesterTest {
+class FafTurnCandidateHarvesterTest {
 
     @Test
     void describesAnErrorResponseByItsCodeAndReason() {
@@ -18,22 +18,22 @@ class GuardedTurnCandidateHarvesterTest {
 
         assertEquals(
                 "ALLOCATE-REQUEST refused with 486 Allocation Quota Reached",
-                GuardedTurnCandidateHarvester.describeFailure(allocate, quota));
+                FafTurnCandidateHarvester.describeFailure(allocate, quota));
     }
 
     @Test
     void describesAMissingResponseAsATimeout() {
         Request refresh = MessageFactory.createRefreshRequest(600);
 
-        assertEquals("REFRESH-REQUEST got no response", GuardedTurnCandidateHarvester.describeFailure(refresh, null));
+        assertEquals("REFRESH-REQUEST got no response", FafTurnCandidateHarvester.describeFailure(refresh, null));
     }
 
     @Test
     void aRefreshWithLifetimeZeroIsADeletion() {
-        assertTrue(GuardedTurnCandidateHarvester.isDeletion(MessageFactory.createRefreshRequest(0)));
-        assertFalse(GuardedTurnCandidateHarvester.isDeletion(MessageFactory.createRefreshRequest(600)));
-        assertFalse(GuardedTurnCandidateHarvester.isDeletion(MessageFactory.createRefreshRequest()));
-        assertFalse(GuardedTurnCandidateHarvester.isDeletion(MessageFactory.createAllocateRequest()));
-        assertFalse(GuardedTurnCandidateHarvester.isDeletion(null));
+        assertTrue(FafTurnCandidateHarvester.isDeletion(MessageFactory.createRefreshRequest(0)));
+        assertFalse(FafTurnCandidateHarvester.isDeletion(MessageFactory.createRefreshRequest(600)));
+        assertFalse(FafTurnCandidateHarvester.isDeletion(MessageFactory.createRefreshRequest()));
+        assertFalse(FafTurnCandidateHarvester.isDeletion(MessageFactory.createAllocateRequest()));
+        assertFalse(FafTurnCandidateHarvester.isDeletion(null));
     }
 }

@@ -19,29 +19,31 @@ import org.ice4j.security.LongTermCredential;
 import org.ice4j.stack.TransactionID;
 
 /**
- * A {@link TurnCandidateHarvester} whose relayed candidates are not paired with remote candidates a TURN server cannot
- * relay to. Public TURN servers refuse peers in private, loopback, link-local, CGNAT and unique local ranges, so every
- * such pair would only produce failing CreatePermission requests (403 Forbidden).
+ * ice4j's {@link TurnCandidateHarvester} with two additions ice4j does not have:
  *
- * <p>ice4j itself backs off and gives up on refused permissions since 3.2, but does not skip those pairs.
- *
- * <p>It also logs when the TURN server refuses or does not answer an Allocate or Refresh request, which ice4j does
- * not: a failed Allocate is an offer without a relayed candidate, and a failed Refresh a relay that is about to expire.
+ * <ul>
+ *   <li>Its relayed candidates are not paired with remote candidates a TURN server cannot relay to. Public TURN
+ *       servers refuse peers in private, loopback, link-local, CGNAT and unique local ranges, so every such pair would
+ *       only produce failing CreatePermission requests (403 Forbidden). ice4j backs off and gives up on refused
+ *       permissions since 3.2, but still forms those pairs: {@code TransportAddress.canReach} only compares the
+ *       transport and the IP version.
+ *   <li>It logs when the TURN server refuses or does not answer an Allocate or Refresh request: a failed Allocate is
+ *       an offer without a relayed candidate, and a failed Refresh a relay that is about to expire.
+ * </ul>
  */
-public class GuardedTurnCandidateHarvester extends TurnCandidateHarvester {
+public class FafTurnCandidateHarvester extends TurnCandidateHarvester {
 
     private final String peer;
 
     /** {@code peer} names the remote player in the log. */
-    public GuardedTurnCandidateHarvester(
-            TransportAddress turnServer, LongTermCredential longTermCredential, String peer) {
+    public FafTurnCandidateHarvester(TransportAddress turnServer, LongTermCredential longTermCredential, String peer) {
         super(turnServer, longTermCredential);
         this.peer = peer;
     }
 
     @Override
     protected TurnCandidateHarvest createHarvest(HostCandidate hostCandidate) {
-        return new GuardedTurnCandidateHarvest(this, hostCandidate, ContextLogger.forPeer(getClass(), peer));
+        return new FafTurnCandidateHarvest(this, hostCandidate, ContextLogger.forPeer(getClass(), peer));
     }
 
     /**
@@ -91,11 +93,11 @@ public class GuardedTurnCandidateHarvester extends TurnCandidateHarvester {
                 && lifetime.getLifetime() == 0;
     }
 
-    private static class GuardedTurnCandidateHarvest extends TurnCandidateHarvest {
+    private static class FafTurnCandidateHarvest extends TurnCandidateHarvest {
 
         private final ContextLogger log;
 
-        GuardedTurnCandidateHarvest(TurnCandidateHarvester harvester, HostCandidate hostCandidate, ContextLogger log) {
+        FafTurnCandidateHarvest(TurnCandidateHarvester harvester, HostCandidate hostCandidate, ContextLogger log) {
             super(harvester, hostCandidate);
             this.log = log;
         }

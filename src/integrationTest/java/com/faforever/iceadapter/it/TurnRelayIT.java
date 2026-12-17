@@ -201,7 +201,7 @@ class TurnRelayIT {
 
     /**
      * A TURN server whose relayed addresses are private, as a server on the internet would refuse to relay to. The
-     * adapter does not pair its relayed candidates with such addresses (see {@code GuardedTurnCandidateHarvester}),
+     * adapter does not pair its relayed candidates with such addresses (see {@code FafTurnCandidateHarvester}),
      * so with nothing but relays to offer, the peers exchange candidates and never connect.
      */
     @Test
