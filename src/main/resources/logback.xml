@@ -38,6 +38,9 @@
   <!-- Not lower: at INFO, ice4j logs the ICE password and every candidate address, and players post their logs in
        public bug reports. -->
   <logger name="org.ice4j" level="WARN"/>
+  <!-- Except the TURN permissions: at INFO it logs the first failed CreatePermission of a series, with the peer's
+       address redacted. -->
+  <logger name="org.ice4j.socket.RelayedCandidateDatagramSocket" level="INFO"/>
   <logger name="org.jitsi" level="WARN"/>
 
   <root level="INFO">

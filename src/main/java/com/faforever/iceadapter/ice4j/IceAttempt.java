@@ -73,7 +73,7 @@ public final class IceAttempt {
 
         turnServers.forEach(iceServer -> iceServer.turnAddresses().forEach(address -> {
             var harvester = new GuardedTurnCandidateHarvester(
-                    address, new LongTermCredential(iceServer.turnUsername(), iceServer.turnCredential()));
+                    address, new LongTermCredential(iceServer.turnUsername(), iceServer.turnCredential()), peer);
             log.info("Add TURN harvester for {}", address.getHostName());
             agent.addCandidateHarvester(harvester);
         }));
