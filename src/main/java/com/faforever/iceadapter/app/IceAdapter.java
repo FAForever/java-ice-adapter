@@ -78,8 +78,9 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
             System.setProperty("org.ice4j.ice.harvest.BLOCKED_INTERFACES", String.join(";", skipped));
         }
         log.info(
-                "ice4j: check list size {}, adapters not gathered on {}",
+                "ice4j: check list size {}, remote addresses redacted {}, adapters not gathered on {}",
                 AgentConfig.config.getMaxCheckListSize(),
+                AgentConfig.config.getRedactRemoteAddresses(),
                 HarvestConfig.config.getBlockedInterfaces());
     }
 
