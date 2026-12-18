@@ -70,14 +70,17 @@ public class IceAdapter implements AutoCloseable, FafRpcCallbacks, GameConnectio
      */
     private void configureIce4j() {
         System.setProperty("ice4j.ice.max-check-list-size", String.valueOf(MAX_CHECK_LIST_SIZE));
+        // ice4j prints the remote addresses in its log lines, and players post their logs in public bug reports
+        System.setProperty("ice4j.redact-remote-addresses", "true");
         List<String> skipped = NetworkAdapters.logAndChooseSkipped(config.allNetworkAdapters());
         if (!skipped.isEmpty()) {
             // The legacy key takes a list in one string; ice4j matches each name exactly
             System.setProperty("org.ice4j.ice.harvest.BLOCKED_INTERFACES", String.join(";", skipped));
         }
         log.info(
-                "ice4j: check list size {}, adapters not gathered on {}",
+                "ice4j: check list size {}, remote addresses redacted {}, adapters not gathered on {}",
                 AgentConfig.config.getMaxCheckListSize(),
+                AgentConfig.config.getRedactRemoteAddresses(),
                 HarvestConfig.config.getBlockedInterfaces());
     }
 

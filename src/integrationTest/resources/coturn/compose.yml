@@ -5,7 +5,7 @@
 # and point an adapter at turn://127.0.0.1:3478?transport=udp with a credential for TURN_SECRET (coturn REST scheme).
 #
 # The network uses a documentation range (203.0.113.0/24) on purpose: coturn hands out its own address as the
-# relayed candidate, and the adapter's GuardedTurnCandidateHarvester refuses to pair relays with private
+# relayed candidate, and the adapter's FafTurnCandidateHarvester refuses to pair relays with private
 # (RFC 1918, link-local, CGNAT) addresses. Relay-to-relay traffic never leaves the container. COTURN_SUBNET and
 # COTURN_IP move it into a private range to check exactly that refusal.
 services:
