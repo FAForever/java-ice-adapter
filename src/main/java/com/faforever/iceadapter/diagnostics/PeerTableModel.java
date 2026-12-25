@@ -10,7 +10,9 @@ import javax.swing.table.AbstractTableModel;
 /** The debug window's table: one row per peer, ordered by player id. Only used on the Swing thread. */
 final class PeerTableModel extends AbstractTableModel {
 
+    static final int CONNECTED_COLUMN = 2;
     static final int RECONNECT_COLUMN = 3;
+    static final int STATE_COLUMN = 6;
 
     private static final String[] COLUMNS = {
         "id",

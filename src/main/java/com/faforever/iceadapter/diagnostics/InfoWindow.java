@@ -37,25 +37,27 @@ final class InfoWindow {
     InfoWindow(AdapterConfig config, AdapterControl control, Executor executor, Runnable showDebugWindow) {
         JPanel content = new JPanel();
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+        content.setBackground(FafTheme.BASE);
         content.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
         Image logo = Windows.logo().getScaledInstance(70, 70, Image.SCALE_SMOOTH);
         content.add(centered(new JLabel(new ImageIcon(logo))));
         content.add(Box.createVerticalStrut(10));
-        // HTML so the text wraps instead of being cut off.
+        // HTML so the text wraps instead of being cut off; explicit color avoids BasicHTML ignoring foreground.
         content.add(centered(new JLabel(
-                "<html><body style='width:400px;text-align:center'>This adapter establishes and monitors your"
-                        + " connection to other players in game.<br>Closing it will terminate all connections."
+                "<html><body style='width:400px;text-align:center;color:#dcdcdc'>This adapter establishes and monitors"
+                        + " your connection to other players in game.<br>Closing it will terminate all connections."
                         + "</body></html>",
                 SwingConstants.CENTER)));
         content.add(Box.createVerticalStrut(10));
         JLabel keepRunning = new JLabel("Please keep it running while the game is in progress.");
         keepRunning.setFont(keepRunning.getFont().deriveFont(Font.BOLD));
+        keepRunning.setForeground(FafTheme.TEXT);
         content.add(centered(keepRunning));
         content.add(Box.createVerticalStrut(10));
 
-        JButton close = new JButton(
-                twoLines("Clicking here will close the adapter", "This will disconnect you from the game!"));
+        JButton close = FafTheme.styleDangerButton(new JButton(
+                twoLines("Clicking here will close the adapter", "This will disconnect you from the game!")));
         close.setFocusable(false);
         close.addActionListener(e -> {
             closeClicks++;
@@ -73,19 +75,19 @@ final class InfoWindow {
         content.add(centered(close));
         content.add(Box.createVerticalStrut(10));
 
-        JButton debug = new JButton("Show debug window");
+        JButton debug = FafTheme.styleButton(new JButton("Show debug window"));
         debug.addActionListener(e -> showDebugWindow.run());
         content.add(centered(debug));
         content.add(Box.createVerticalStrut(5));
 
-        JButton telemetry = new JButton("Show telemetry web ui");
+        JButton telemetry = FafTheme.styleButton(new JButton("Show telemetry web ui"));
         telemetry.addActionListener(e -> openTelemetry(config, executor));
         content.add(centered(telemetry));
         content.add(Box.createVerticalStrut(10));
 
         frame = new JFrame("FAF ICE adapter");
         if (TrayIcon.isTrayIconSupported()) {
-            JButton minimize = new JButton("Minimize to system tray");
+            JButton minimize = FafTheme.stylePrimaryButton(new JButton("Minimize to system tray"));
             minimize.addActionListener(e -> frame.setVisible(false));
             content.add(centered(minimize));
             frame.getRootPane().setDefaultButton(minimize);
@@ -104,7 +106,8 @@ final class InfoWindow {
     }
 
     private static String twoLines(String first, String second) {
-        return "<html><div style='text-align:center'>" + first + "<br>" + second + "</div></html>";
+        // Explicit color matches FafTheme.TEXT and survives dynamic setText() updates.
+        return "<html><div style='text-align:center;color:#dcdcdc'>" + first + "<br>" + second + "</div></html>";
     }
 
     private static void openTelemetry(AdapterConfig config, Executor executor) {

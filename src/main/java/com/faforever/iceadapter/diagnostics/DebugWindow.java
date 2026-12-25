@@ -18,7 +18,6 @@ import java.util.concurrent.Executor;
 import javax.swing.AbstractAction;
 import javax.swing.Action;
 import javax.swing.BorderFactory;
-import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.InputMap;
 import javax.swing.JButton;
@@ -55,12 +54,14 @@ final class DebugWindow implements AdapterObserver {
         this.control = control;
         this.status = status;
 
-        JButton close = new JButton("CLOSE ADAPTER. This will disconnect you from the game!");
+        JButton close =
+                FafTheme.styleDangerButton(new JButton("CLOSE ADAPTER. This will disconnect you from the game!"));
         close.setFocusable(false);
         close.addActionListener(e -> executor.execute(() -> control.stop(337)));
 
         JPanel top = new JPanel();
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+        top.setBackground(FafTheme.SURFACE);
         top.add(row(close));
         top.add(row(
                 new JLabel("Version: " + Version.get()),
@@ -68,22 +69,26 @@ final class DebugWindow implements AdapterObserver {
                 new JLabel("RPC_PORT: " + config.rpcPort()),
                 new JLabel("GPGNET_PORT: " + config.gpgnetPort()),
                 new JLabel("LOBBY_PORT: " + config.lobbyPort())));
-        top.add(new JSeparator());
-        top.add(row(
-                rpcServer, rpcClient, new JSeparator(SwingConstants.VERTICAL), gpgnetServer, gpgnetClient, gameState));
-        top.add(new JSeparator());
-        top.add(Box.createVerticalStrut(20));
+        top.add(separator(SwingConstants.HORIZONTAL));
+        top.add(row(rpcServer, rpcClient, separator(SwingConstants.VERTICAL), gpgnetServer, gpgnetClient, gameState));
+        top.add(separator(SwingConstants.HORIZONTAL));
 
         JTable table = new JTable(peers);
         table.setFillsViewportHeight(true);
-        table.setRowHeight(table.getRowHeight() + 8);
+        // Extra height gives the rounded reconnect button room across OS font metrics and HiDPI scaling.
+        table.setRowHeight(table.getRowHeight() + 12);
+        table.setBackground(FafTheme.BASE);
+        table.setForeground(FafTheme.TEXT);
+        table.setSelectionBackground(FafTheme.ACCENT);
+        table.setSelectionForeground(FafTheme.TEXT_STRONG);
         for (int i = 0; i < COLUMN_WIDTHS.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(COLUMN_WIDTHS[i]);
         }
         // Thin lines between rows and columns, which macOS's look leaves out by default
         table.setShowGrid(true);
-        table.setGridColor(new Color(0xD0D0D0));
+        table.setGridColor(FafTheme.DIVIDER);
         table.setIntercellSpacing(new Dimension(1, 1));
+        FafTheme.styleTableHeader(table.getTableHeader(), PeerTableModel::isNumeric);
         // Text left aligned, numbers right aligned, with a little room to the lines either way
         table.setDefaultRenderer(Object.class, cellRenderer(SwingConstants.LEFT));
         for (int i = 0; i < peers.getColumnCount(); i++) {
@@ -116,9 +121,17 @@ final class DebugWindow implements AdapterObserver {
             }
         });
 
+        JScrollPane scrollPane = new JScrollPane(table);
+        FafTheme.styleScrollPane(scrollPane);
+        JPanel tablePane = new JPanel(new BorderLayout());
+        tablePane.setBackground(FafTheme.BASE);
+        tablePane.setBorder(BorderFactory.createEmptyBorder(16, 0, 0, 0));
+        tablePane.add(scrollPane, BorderLayout.CENTER);
+
         JPanel content = new JPanel(new BorderLayout());
+        content.setBackground(FafTheme.BASE);
         content.add(top, BorderLayout.NORTH);
-        content.add(new JScrollPane(table), BorderLayout.CENTER);
+        content.add(tablePane, BorderLayout.CENTER);
 
         frame = new JFrame("FAF ICE adapter - Debugger - Build: %s".formatted(Version.get()));
         frame.setIconImages(Windows.icons());
@@ -152,10 +165,15 @@ final class DebugWindow implements AdapterObserver {
     private void showStatus() {
         AdapterStatus.Snapshot s = status.snapshot();
         rpcServer.setText("RPCServer: " + (s.rpcStarted() ? "started" : "new"));
+        rpcServer.setForeground(FafTheme.statusColor(s.rpcStarted()));
         rpcClient.setText("RPCClient: " + (s.rpcClient() == null ? "-" : s.rpcClient()));
+        rpcClient.setForeground(FafTheme.statusColor(s.rpcClient() != null));
         gpgnetServer.setText("GPGNetServer: " + (s.gpgnetStarted() ? "started" : "new"));
+        gpgnetServer.setForeground(FafTheme.statusColor(s.gpgnetStarted()));
         gpgnetClient.setText("GPGNetClient: " + (s.gameConnected() ? "connected" : "-"));
+        gpgnetClient.setForeground(FafTheme.statusColor(s.gameConnected()));
         gameState.setText("GameState: " + (s.gameState() == null ? "-" : s.gameState()));
+        gameState.setForeground(s.gameState() == null ? FafTheme.TEXT_SECONDARY : FafTheme.TEXT);
     }
 
     @Override
@@ -178,18 +196,49 @@ final class DebugWindow implements AdapterObserver {
         SwingUtilities.invokeLater(() -> peers.update(peer));
     }
 
-    private static DefaultTableCellRenderer cellRenderer(int alignment) {
+    static DefaultTableCellRenderer cellRenderer(int alignment) {
         DefaultTableCellRenderer renderer = new DefaultTableCellRenderer() {
             @Override
             public Component getTableCellRendererComponent(
                     JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
                 super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
-                setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
+                int modelColumn = table == null ? column : table.convertColumnIndexToModel(column);
+                if (isSelected) {
+                    setBackground(FafTheme.ACCENT);
+                    setForeground(FafTheme.TEXT_STRONG);
+                } else {
+                    setBackground(row % 2 == 1 ? FafTheme.ROW_ODD : FafTheme.BASE);
+                    setForeground(foregroundFor(modelColumn, value));
+                }
+                if (hasFocus) {
+                    setBorder(BorderFactory.createCompoundBorder(
+                            BorderFactory.createLineBorder(isSelected ? FafTheme.TEXT_STRONG : FafTheme.ACCENT, 1),
+                            BorderFactory.createEmptyBorder(0, 5, 0, 5)));
+                } else {
+                    setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
+                }
                 return this;
             }
         };
         renderer.setHorizontalAlignment(alignment);
         return renderer;
+    }
+
+    private static Color foregroundFor(int modelColumn, Object value) {
+        if (modelColumn == PeerTableModel.CONNECTED_COLUMN) {
+            return FafTheme.colorForConnected(value);
+        }
+        if (modelColumn == PeerTableModel.STATE_COLUMN) {
+            return FafTheme.colorForIceState(value == null ? null : String.valueOf(value));
+        }
+        return FafTheme.TEXT;
+    }
+
+    private static JSeparator separator(int orientation) {
+        JSeparator separator = new JSeparator(orientation);
+        separator.setForeground(FafTheme.DIVIDER);
+        separator.setBackground(FafTheme.SURFACE);
+        return separator;
     }
 
     /** A row of components, left aligned with 25 px between them, as the window's header lines. */
@@ -201,6 +250,7 @@ final class DebugWindow implements AdapterObserver {
                 return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
             }
         };
+        row.setOpaque(false);
         row.setBorder(BorderFactory.createEmptyBorder(5, 0, 5, 5));
         for (Component component : components) {
             row.add(component);
@@ -210,13 +260,15 @@ final class DebugWindow implements AdapterObserver {
     }
 
     /** Draws the reconnect cells as buttons; the table's mouse listener does the click. */
-    private static final class ButtonRenderer implements TableCellRenderer {
-        private final JButton button = new JButton();
+    static final class ButtonRenderer implements TableCellRenderer {
+        private final JButton button = FafTheme.styleCellButton(new JButton());
 
         @Override
         public Component getTableCellRendererComponent(
                 JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
             button.setText(String.valueOf(value));
+            button.setBackground(isSelected ? FafTheme.ACCENT : (row % 2 == 1 ? FafTheme.ROW_ODD : FafTheme.BASE));
+            button.putClientProperty(FafTheme.CELL_FOCUSED_KEY, hasFocus);
             return button;
         }
     }
