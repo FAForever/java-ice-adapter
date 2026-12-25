@@ -8,7 +8,6 @@ import com.faforever.iceadapter.util.AdapterExecutor;
 import java.awt.GraphicsEnvironment;
 import java.util.concurrent.TimeUnit;
 import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -91,7 +90,7 @@ public final class Debug {
             if (!lookAndFeelSet) {
                 lookAndFeelSet = true;
                 try {
-                    UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+                    FafTheme.install();
                 } catch (Exception e) {
                     log.debug("Keeping Swing's own look and feel", e);
                 }
