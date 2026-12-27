@@ -18,10 +18,10 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up JDK 25
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: "temurin"
           java-version: 25
@@ -57,6 +57,7 @@ jobs:
           artifacts: build/libs/faf-ice-adapter-*.jar
 
       - name: Upload to R2
+        # R2 rejects AWS region names. Without --region the CLI may pick up the region of the runner, e.g. us-west-2.
         env:
           AWS_ACCESS_KEY_ID: ${{ vars.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -65,5 +66,6 @@ jobs:
             aws s3 cp \
               "$jar" \
               ${{ vars.R2_BUCKET_PATH }}/$(basename "$jar") \
+              --region auto \
               --endpoint-url=${{ vars.R2_BUCKET_API_URL }}
           done
