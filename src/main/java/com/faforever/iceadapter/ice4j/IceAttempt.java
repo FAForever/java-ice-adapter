@@ -67,14 +67,14 @@ public final class IceAttempt {
     /** Gathers from every STUN server, and from the TURN servers of {@code turnServers}. */
     public void addHarvesters(List<IceServer> stunServers, List<IceServer> turnServers) {
         stunServers.stream().flatMap(s -> s.stunAddresses().stream()).forEach(address -> {
-            log.info("Add STUN harvester for {}", address.getHostName());
+            log.info("Add STUN harvester for {}", address.getHostString());
             agent.addCandidateHarvester(new StunCandidateHarvester(address));
         });
 
         turnServers.forEach(iceServer -> iceServer.turnAddresses().forEach(address -> {
             var harvester = new FafTurnCandidateHarvester(
                     address, new LongTermCredential(iceServer.turnUsername(), iceServer.turnCredential()), peer);
-            log.info("Add TURN harvester for {}", address.getHostName());
+            log.info("Add TURN harvester for {}", address.getHostString());
             agent.addCandidateHarvester(harvester);
         }));
     }
