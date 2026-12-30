@@ -24,7 +24,7 @@ Dependencies point one way (computed from the imports):
 
 ```
 app          -> everything
-client       -> config, ice4j, model, port
+client       -> config, ice4j, model, port, util
 diagnostics  -> config, model, port, util
 game         -> config, model, port, util
 peer         -> config, ice4j, model, port, util
@@ -37,6 +37,9 @@ model, util  -> nothing of the adapter
 So `config` and `util` may be used from anywhere below `app`, `model` and `port` by everything, and no package
 cycles. Only `app` imports `diagnostics`, to start the windows and the tray icon; the rest of the adapter reports
 through `AdapterObservers` and is controlled through `AdapterControl`.
+
+`ArchitectureTest` (part of `./gradlew test`) enforces this table; change both together. It also bans
+`getHostName()` and `getCanonicalHostName()` on addresses, because the reverse DNS lookup can block for seconds.
 
 ## Integration tests (`src/integrationTest`, package `com.faforever.iceadapter.it`)
 
